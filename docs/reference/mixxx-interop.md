@@ -117,8 +117,32 @@ rather than pulling in `prost` for two frozen schemas.
 The grid is written the way `analysis.rs` writes one: `.DAT` with `PQTZ` and
 its tempo/beat list, an `.EXT` beside it, `set_complete_local_analysis`, and
 the analysis files journalled through `FileJournal` so a failure leaves the
-previous ones in place. `library.bpm_lock` is *not* yet turned into an
-Analysis Lock; that is Phase 3 of the plan.
+previous ones in place.
+
+`library.bpm_lock` is **not** turned into an Analysis Lock. Mixxx's switch
+means "do not redetect this tempo"; rbxport's Analysis Lock means "do not
+analyse this track at all", which would also leave it without a waveform. The
+second half of this page's "Keeping the grid" section is what honours
+`bpm_lock` instead: nothing retimes an imported grid unless someone asks for a
+plain analysis.
+
+## Keeping the grid
+
+An import writes a beat grid and nothing else, and a later analysis is what
+fills in the waveform. A plain analysis retimes the track — that is what
+rekordbox does, and what a DJ who asked for an analysis expects — which would
+throw away the grid Mixxx was trusted for.
+
+**Analysis Setting › Keep the beat grid** (and Preferences › Analysis › Keep
+the beat grid for tracks analysed from the queue or by Automatic analysis)
+rebuilds the waveform around the grid the track already has, to the
+millisecond, instead of replacing it. A track with no grid is analysed as
+usual, and asking for a plain analysis afterwards retimes as it always did. So
+the sequence "import, then analyse with the box ticked" gives a stick-ready
+track with Mixxx's grid and rbxport's waveform.
+
+It is off by default: rekordbox has no such box, and a user who never imported
+anything should get rekordbox's behaviour.
 
 ## Keys
 
@@ -223,6 +247,8 @@ files.
 - The offsets above, until the transient harness is run.
 - Which writer path carries "times played" for a local track, and whether a
   Mixxx history list should become rbxport history entries or a count.
-- Whether `bpm_lock` means the same thing as rekordbox's Analysis Lock.
+- Whether Mixxx's analyse pass and rbxport's disagree about a grid's *first*
+  beat often enough that "keep the grid" should be the default after an
+  import rather than a box to tick.
 - Whether `datetime_added` can be honoured on import, or whether a new row is
   always "added now".

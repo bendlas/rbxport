@@ -236,6 +236,12 @@ export interface AnalysisPreferences {
   auto: boolean;
   /** Add a memory cue on the first beat; also the Analysis Setting default. */
   firstBeatCue: boolean;
+  /**
+   * Analysis Setting › "Keep the beat grid": rebuild a track's waveform
+   * around the grid it already has instead of retiming it. For tracks
+   * imported from Mixxx or rekordbox xml, whose grid is the DJ's own.
+   */
+  keepGrid: boolean;
   /** The tempo range automatic analysis searches; also the Analysis Setting default. */
   bpmRange: BpmRange;
   /**
@@ -461,6 +467,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     concurrentTracks: SLOTS,
     auto: false,
     firstBeatCue: false,
+    keepGrid: false,
     bpmRange: "70-180",
     writeKeyTag: false,
     detectKey: true,
@@ -650,6 +657,9 @@ export function sanitisePreferences(value: unknown): Preferences {
       concurrentTracks: oneOfNumber(analysis.concurrentTracks, ANALYSIS_SLOTS, SLOTS),
       auto: bool(analysis.auto, d.analysis.auto),
       firstBeatCue: bool(analysis.firstBeatCue, d.analysis.firstBeatCue),
+      // Never inherited: a preference stored before the switch existed asks
+      // for rekordbox's own behaviour, which retimes.
+      keepGrid: bool(analysis.keepGrid, false),
       bpmRange: oneOf(analysis.bpmRange, BPM_RANGES, d.analysis.bpmRange),
       writeKeyTag: bool(analysis.writeKeyTag, d.analysis.writeKeyTag),
       detectKey: bool(analysis.detectKey, d.analysis.detectKey),

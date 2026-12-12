@@ -234,7 +234,8 @@ fn imported_cue(cue: &Cue, offset_ms: i64) -> Option<ImportedCue> {
         // marked up. Its label, when Mixxx has one, is worth keeping.
         CueType::MainCue => {
             let mut memory = ImportedCue::point(0, position_ms);
-            memory.comment = cue.label.trim().to_owned();
+            memory.comment.clear();
+            memory.comment.push_str(cue.label.trim());
             Some(memory)
         }
         // The rest are Mixxx's own vocabularies, and mostly its analyser's:

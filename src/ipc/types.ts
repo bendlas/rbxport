@@ -1887,6 +1887,12 @@ export interface AnalysisSettings {
   maxBpm: number;
   /** Add a memory cue on the new grid's first beat unless one is there. */
   firstBeatCue: boolean;
+  /**
+   * Rebuild the waveform around the beat grid the track already has — an
+   * imported one, say — instead of retiming it. A track with no grid is
+   * analysed as usual.
+   */
+  keepGrid?: boolean;
   /** Explicit selected stage order; omitted callers retain the legacy preset. */
   stageOrder?: string[];
   extensionStages?: string[];
@@ -1906,6 +1912,8 @@ export interface AnalysisResult {
   /** Peak sample magnitude, 0 to 1. */
   peak: number;
   durationSec: number;
+  /** Whether the grid the track already had was kept rather than replaced. */
+  keptGrid?: boolean;
   /** How long the analysis took, for the progress readout. */
   elapsedMs: number;
   /** Where the analysis files went, share-relative. */

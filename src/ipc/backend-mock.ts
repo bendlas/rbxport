@@ -3373,6 +3373,9 @@ export function createMockBackend(options: MockOptions = {}): Backend {
         setTimeout(
           () => {
             drawn.delete(trackId);
+            // "Keep the beat grid": the times a grid already has survive the
+            // pass; a track without one is analysed as usual.
+            const kept = settings?.keepGrid === true && settings.bpmGrid !== false && (gridOf(trackId)?.beats.length ?? 0) > 0;
             if (settings?.bpmGrid !== false) {
               row.analysed = 1;
               row.bpmX100 ||= 12_800;
@@ -3395,6 +3398,7 @@ export function createMockBackend(options: MockOptions = {}): Backend {
             beats: Math.round((row.durationSec * (row.bpmX100 || 12_800)) / 6000),
             peak: 0.9,
             durationSec: row.durationSec,
+            keptGrid: kept,
             elapsedMs: ANALYSIS_MS,
             analysisPath: `/PIONEER/USBANLZ/P${String(index % 1000).padStart(3, "0")}/${index.toString(16).toUpperCase().padStart(8, "0")}/ANLZ0000.DAT`,
             });

@@ -71,6 +71,11 @@ export function AnalysisPane({ tab }: { tab: AnalysisTab }) {
           onChange={(firstBeatCue) => update("analysis", { firstBeatCue })} />
         <p>Adds a memory cue on the first beat of the beat grid, unless the track already has one there.</p>
       </div>
+      <div className={styles.analysisSwitch}>
+        <Toggle label="Keep the beat grid" checked={preferences.analysis.keepGrid}
+          onChange={(keepGrid) => update("analysis", { keepGrid })} />
+        <p>Tracks analysed on their own — from the queue, or by Automatic analysis — rebuild their waveform around the beat grid they already have instead of retiming it. For tracks whose grid came from Mixxx or a rekordbox xml file. The Analysis Setting window has the same box for a run started from there.</p>
+      </div>
     </Section>
   );
 }

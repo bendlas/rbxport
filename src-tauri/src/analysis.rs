@@ -68,6 +68,11 @@ pub struct AnalysisSettings {
     /// Add a memory cue on the first beat of the new grid, unless one is
     /// already there. Only a BPM / Grid pass has a grid to place it on.
     pub first_beat_cue: bool,
+    /// Write the waveform around a beat grid the track already has — an
+    /// imported one, say — instead of retiming it. The grid's times and tempo
+    /// are kept to the millisecond; only the waveform sections are rebuilt.
+    /// A track with no grid to keep is analysed as usual.
+    pub keep_grid: bool,
     /// Explicit selected order; None preserves the optimized legacy preset.
     pub stage_order: Option<Vec<String>>,
     pub extension_stages: Vec<String>,
@@ -76,7 +81,7 @@ pub struct AnalysisSettings {
 
 impl Default for AnalysisSettings {
     fn default() -> Self {
-        Self { bpm_grid: true, key: true, high_precision: true, min_bpm: 70.0, max_bpm: 180.0, first_beat_cue: false, stage_order: None, extension_stages: Vec::new(), stage_settings: std::collections::BTreeMap::new() }
+        Self { bpm_grid: true, key: true, high_precision: true, min_bpm: 70.0, max_bpm: 180.0, first_beat_cue: false, keep_grid: false, stage_order: None, extension_stages: Vec::new(), stage_settings: std::collections::BTreeMap::new() }
     }
 }
 
@@ -119,6 +124,10 @@ pub struct AnalysisResultDto {
     /// Peak sample magnitude, 0..=1.
     pub peak: f32,
     pub duration_sec: u32,
+    /// Whether the beat grid the track already had was kept rather than
+    /// replaced, so the interface can say why the times did not move.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub kept_grid: bool,
     pub elapsed_ms: u64,
     /// Where the analysis files went, share-relative.
     pub analysis_path: String,
@@ -291,7 +300,7 @@ fn analyse_and_save_notated(
         let mut result=if settings.key {
             save_key_only(state,library,row,track_id,analysis.key.as_ref(),analysis.peak,editor,started,notation)?
         } else {
-            AnalysisResultDto {analysis_artifacts:std::collections::BTreeMap::new(),completed_stages:Vec::new(),track_id:track_id.into(),analysed:library.analysed_mark(row),bpm_x100:library.bpm_x100.get(row).copied().unwrap_or(0),key:library.keys.name(library.key.get(row).copied().unwrap_or(0)).into(),beats:0,peak:analysis.peak,duration_sec:library.length_sec.get(row).copied().unwrap_or(0),elapsed_ms:u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),analysis_path:state.analysis_path_of(library,row,track_id),added_first_beat_cue:false,detected_key:None}
+            AnalysisResultDto {analysis_artifacts:std::collections::BTreeMap::new(),completed_stages:Vec::new(),track_id:track_id.into(),analysed:library.analysed_mark(row),bpm_x100:library.bpm_x100.get(row).copied().unwrap_or(0),key:library.keys.name(library.key.get(row).copied().unwrap_or(0)).into(),beats:0,peak:analysis.peak,duration_sec:library.length_sec.get(row).copied().unwrap_or(0),kept_grid:false,elapsed_ms:u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),analysis_path:state.analysis_path_of(library,row,track_id),added_first_beat_cue:false,detected_key:None}
         };
         result.analysis_artifacts=analysis_artifacts;result.completed_stages=completed_stages;return Ok(result);
     }
@@ -335,12 +344,19 @@ fn analyse_and_save_notated(
         rbl_anlz::Anlz::read(&rbl_anlz::sibling(&dat, "EXT")).ok(),
         rbl_anlz::Anlz::read(&rbl_anlz::sibling(&dat, "2EX")).ok(),
     ];
-    let beats: Vec<rbl_anlz::Beat> = analysis
-        .tempo
-        .beats
-        .iter()
-        .map(|b| rbl_anlz::Beat { beat_number: b.beat_number, tempo_x100: b.tempo_x100, time_ms: b.time_ms })
-        .collect();
+    // A grid the analyser did not write — an import's, most likely — is kept
+    // as it is when the pass asked for it: the waveform is filled in around
+    // the DJ's own times instead of the analysis's replacement for them.
+    let kept = settings.keep_grid.then(|| kept_grid(existing[0].as_ref())).flatten();
+    let beats: Vec<rbl_anlz::Beat> = match &kept {
+        Some((beats, _)) => beats.clone(),
+        None => analysis
+            .tempo
+            .beats
+            .iter()
+            .map(|b| rbl_anlz::Beat { beat_number: b.beat_number, tempo_x100: b.tempo_x100, time_ms: b.time_ms })
+            .collect(),
+    };
     // `PPTH` as rekordbox writes it in the share tree: `?/<file name>`. The
     // full path this wrote before is not what rekordbox derives for the
     // track (issue #323).
@@ -356,7 +372,9 @@ fn analyse_and_save_notated(
     // Clamp before narrowing so the conversion cannot truncate.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped into 0..=u32::MAX on the line above")]
     let to_u32 = |v: f64| v.round().clamp(0.0, f64::from(u32::MAX)) as u32;
-    let bpm_x100 = to_u32(analysis.tempo.bpm * 100.0);
+    let bpm_x100 = kept
+        .as_ref()
+        .map_or_else(|| to_u32(analysis.tempo.bpm * 100.0), |(_, tempo_x100)| *tempo_x100);
     let key = detected_key.clone().unwrap_or_else(|| library.keys.name(library.key.get(row).copied().unwrap_or(0)).to_owned());
     let duration_sec = to_u32(duration_secs);
     // The whole file was decoded, however long, so this is its length.
@@ -380,11 +398,37 @@ fn analyse_and_save_notated(
         beats: u32::try_from(beats.len()).unwrap_or(u32::MAX),
         peak: analysis.peak,
         duration_sec,
+        kept_grid: kept.is_some(),
         elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         analysis_path: relative,
         added_first_beat_cue,
         detected_key: found_key,
     })
+}
+
+/// The beat grid a track's analysis file already carries, with the offset the
+/// file states applied: what a "keep the grid" pass writes back unchanged.
+///
+/// Resolves to the beats and the tempo they are counted at. A file whose
+/// `PQTZ` is absent, empty or shifted out of range has no grid to keep, and
+/// the pass analyses the track as it always does.
+fn kept_grid(existing: Option<&rbl_anlz::Anlz>) -> Option<(Vec<rbl_anlz::Beat>, u32)> {
+    let file = existing?;
+    let offset = i64::from(file.grid_offset().unwrap_or(0));
+    let beats: Vec<rbl_anlz::Beat> = file
+        .section(b"PQTZ")?
+        .as_beat_grid()?
+        .into_iter()
+        .filter_map(|beat| {
+            u32::try_from(i64::from(beat.time_ms) + offset).ok().map(|time_ms| rbl_anlz::Beat {
+                beat_number: beat.beat_number,
+                tempo_x100: beat.tempo_x100,
+                time_ms,
+            })
+        })
+        .collect();
+    let tempo_x100 = u32::from(beats.first()?.tempo_x100);
+    Some((beats, tempo_x100))
 }
 
 fn detected(key: &rbl_analysis::key::MusicalKey) -> crate::key_tag::DetectedKey {
@@ -724,6 +768,7 @@ fn save_key_only(state:&AppState,library:&rbl_index::Library,row:usize,track_id:
         beats: 0,
         peak,
         duration_sec: library.length_sec.get(row).copied().unwrap_or(0),
+        kept_grid: false,
         elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         analysis_path: state.analysis_path_of(library, row, track_id),
         added_first_beat_cue: false,
@@ -1228,6 +1273,78 @@ mod tests {
         assert!(!needs_first_beat_cue(&[cue(0, 120, 4_000)], 120), "a memory loop marks the beat too");
         assert!(needs_first_beat_cue(&[cue(0, 126, 0)], 120));
         assert!(needs_first_beat_cue(&[cue(1, 120, 0)], 120), "a hot cue is not a memory cue");
+    }
+
+    /// The grid a track's analysis file carries, as the analyser wrote it.
+    fn grid_of(share: &std::path::Path, relative: &str) -> (Vec<u32>, u32) {
+        let dat = rbl_anlz::resolve(share, relative).unwrap();
+        let file = rbl_anlz::Anlz::read(&dat).unwrap();
+        let offset = i64::from(file.grid_offset().unwrap_or(0));
+        let beats: Vec<rbl_anlz::Beat> = file.section(b"PQTZ").unwrap().as_beat_grid().unwrap();
+        let times = beats.iter().map(|beat| u32::try_from(i64::from(beat.time_ms) + offset).unwrap()).collect();
+        (times, u32::from(beats[0].tempo_x100))
+    }
+
+    /// "Keep the grid": the waveform is rebuilt around the times the track
+    /// already had, even when the audio under them has moved, and a plain
+    /// pass puts the grid back on the music.
+    #[test]
+    fn a_kept_grid_holds_its_times_while_the_waveform_is_rebuilt() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, location) = unanalysed_click_track(dir.path());
+        let share = location.share_root.clone();
+        let library = state.library().unwrap();
+        let editor = crate::grid::GridEditor::at(&dir.path().join("editor"));
+        let track = rbl_db::fixture::track_id(0);
+        let preset = rbl_analysis::AnalysisPreset::Rbxport;
+        let run = |settings: &AnalysisSettings| analyse_and_save(&state, &library, &share, &track, preset, settings, &editor, None).unwrap();
+
+        let first = run(&AnalysisSettings::default());
+        let (times, tempo) = grid_of(&share, &first.analysis_path);
+        assert!(!first.kept_grid, "nothing to keep yet");
+        assert!(times.len() > 8);
+
+        // The music moves a quarter of a beat later: a retimed grid would
+        // follow it, a kept one would not.
+        write_click_wav(&dir.path().join("click.wav"), 20, 0.5);
+        let shifted = dir.path().join("click.wav");
+        let mut bytes = std::fs::read(&shifted).unwrap();
+        let head = bytes.drain(..44).collect::<Vec<u8>>();
+        let quiet = 22_050 / 8 * 2;
+        bytes.rotate_right(quiet);
+        let mut audio = head;
+        audio.extend_from_slice(&bytes);
+        std::fs::write(&shifted, audio).unwrap();
+
+        let kept = run(&AnalysisSettings { keep_grid: true, ..AnalysisSettings::default() });
+        assert!(kept.kept_grid);
+        assert_eq!(grid_of(&share, &kept.analysis_path), (times.clone(), tempo), "the grid did not move");
+        let dat = rbl_anlz::resolve(&share, &kept.analysis_path).unwrap();
+        let waves = rbl_anlz::Anlz::read(&rbl_anlz::sibling(&dat, "2EX")).unwrap();
+        assert!(waves.waveform(b"PWV7").is_some_and(|(_, bytes)| !bytes.is_empty()), "the waveform was rebuilt");
+
+        // Asked plainly, the analyser retimes — which is what the second run
+        // is for.
+        let retimed = run(&AnalysisSettings::default());
+        assert!(!retimed.kept_grid);
+        let (moved, _) = grid_of(&share, &retimed.analysis_path);
+        assert_ne!(moved, times);
+    }
+
+    /// Keeping a grid there is not: an unanalysed track is analysed as usual
+    /// rather than refused.
+    #[test]
+    fn keeping_a_grid_a_track_does_not_have_analyses_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, location) = unanalysed_click_track(dir.path());
+        let share = location.share_root.clone();
+        let library = state.library().unwrap();
+        let editor = crate::grid::GridEditor::at(&dir.path().join("editor"));
+        let settings = AnalysisSettings { keep_grid: true, ..AnalysisSettings::default() };
+        let result = analyse_and_save(&state, &library, &share, &rbl_db::fixture::track_id(0),
+            rbl_analysis::AnalysisPreset::Rbxport, &settings, &editor, None).unwrap();
+        assert!(!result.kept_grid);
+        assert!(result.beats > 8);
     }
 
     #[test]

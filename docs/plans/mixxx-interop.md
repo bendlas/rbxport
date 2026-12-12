@@ -337,7 +337,7 @@ the shared intermediate exist from phase 1.
 | File | `track_locations.location` (unique absolute path) | content path | Match by path; verify `filesize` + `samplerate`. Skip `fs_deleted`/`needs_verification` rows with a report line. |
 | Title, artist, album, genre, year, track no., album artist, composer, grouping, comment | `library.*` | `djmdContent.*` / tags | Mixxx value wins over the tag read; empty Mixxx value leaves the tag value. |
 | Duration, samplerate, channels, bitrate | `library.*` | `Length`, `SamplingRate`, … | Take from the file if they disagree; report. |
-| BPM | `library.bpm`, `bpm_lock` | `BPM ×100` | Import; `bpm_lock` mapped onto Analysis Lock intent. |
+| BPM | `library.bpm`, `bpm_lock` | `BPM ×100`, grid | Imported through the grid. `bpm_lock` is honoured by the keep-grid analysis pass rather than by Analysis Lock. |
 | Beat grid | `beats` + `beats_version` | ANLZ `PQTZ`/`PQIE`, `2EX` | `BeatGrid-*` exact; `BeatMap-1.0` exact if representable, else anchor+average with a report line. |
 | Key | `key_id` (`ChromaticKey`) | `djmdKey.ScaleName` | Table both notations; unknown → leave unset. |
 | Rating | 0–5 | 0–5 | Direct. |
@@ -415,11 +415,19 @@ importers now map *through* it, which gave the XML path `TEMPO`, `Tonality`,
 `Genre`, `Album`, `Colour`, `Year`, `TrackNo` and `Composer` on the way. A
 constant grid from an XML `TEMPO` is written the same way a Mixxx grid is.
 
-### Phase 3 — analysis interplay
+### Phase 3 — analysis interplay — keep-grid done, Analysis Lock not mapped
 
 - "Analyse waveform, keep grid" mode, so `analysis.rs` can fill waveform
   sections for imported tracks without retiming them.
 - Analysis Lock set from `bpm_lock`, explained in the UI, reversible.
+
+Done: `AnalysisSettings.keep_grid` (Analysis Setting › Keep the beat grid,
+Preferences › Analysis › Keep the beat grid), which rebuilds the waveform
+around the `PQTZ` the track already has and keeps its times and tempo. Not
+done, deliberately: `bpm_lock` → Analysis Lock. Mixxx's switch means "do not
+redetect the tempo", and rbxport's means "do not analyse at all", which would
+also cost the track its waveform; keep-grid honours it without that cost, and
+a plain analysis is the explicit way to retime.
 
 Acceptance: an imported track shows a waveform, keeps the imported anchor and
 tempo to the millisecond, and survives a re-analysis without retiming.

@@ -16,7 +16,7 @@ function readAnalysisChoice(): Partial<RememberedAnalysisChoice> & Pick<Analysis
     if (typeof raw !== "object" || raw === null) return {};
     const saved = raw as Record<string, unknown>;
     const out: ReturnType<typeof readAnalysisChoice> = {};
-    for (const flag of ["bpmGrid", "key", "highPrecision"] as const) {
+    for (const flag of ["bpmGrid", "key", "highPrecision", "keepGrid"] as const) {
       if (typeof saved[flag] === "boolean") out[flag] = saved[flag];
     }
     if (saved.mode === "rekordbox" || saved.mode === "rbxport") out.mode = saved.mode;
