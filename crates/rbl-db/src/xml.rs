@@ -31,7 +31,7 @@
 //! tracks in the document's order, so tracks removed or reordered since the
 //! last import are applied. Lists the document does not name are left alone.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use rbl_core::xml::{attribute, tags, Tag};
@@ -51,18 +51,43 @@ pub struct XmlCue {
 }
 
 /// One `TRACK` of the collection.
-#[derive(Debug, Clone, PartialEq)]
-pub struct XmlTrack {
+///
+/// Named `Track` rather than `XmlTrack` because Music.app's `Library.xml`
+/// parses into the same type (see `crate::itunes`): both are "a track a
+/// collection file describes", and the importer does not care which one it
+/// came from.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Track {
     pub id: String,
     pub title: String,
     pub artist: String,
+    pub album: String,
+    pub genre: String,
+    /// `Year`, `Track No` and `Total Tracks` as rekordbox writes them;
+    /// `None` when the document leaves them out.
+    pub year: Option<u16>,
+    pub track_number: Option<u16>,
+    pub track_count: Option<u16>,
+    pub composer: String,
+    /// `Tonality` — the key as the document spells it (`Am`, `8A`).
+    pub key: String,
+    /// `Colour`, which the document writes as `0xRRGGBB`; `None` for a
+    /// track with no colour.
+    pub colour: Option<u32>,
     /// The file, decoded from `Location`; `None` when the URL is not a file.
     pub path: Option<PathBuf>,
     /// Stars, 0 to 5, from the 0/51/…/255 `Rating`.
     pub rating: u8,
     pub comment: String,
     pub cues: Vec<XmlCue>,
+    /// `TEMPO`, when the document carries one, as a constant grid: rekordbox
+    /// writes a single `Inizio` and `Bpm` per track, so a variable-tempo grid
+    /// cannot survive this format.
+    pub grid: Option<crate::importer::ImportedGrid>,
 }
+
+/// One `TRACK` of the collection, under its older name.
+pub type XmlTrack = Track;
 
 /// One `NODE` of the playlist tree, flattened with its depth.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,19 +126,49 @@ impl XmlLibrary {
                     "COLLECTION" => in_collection = !closed,
                     "PLAYLISTS" => in_playlists = !closed,
                     "TRACK" if in_collection => {
-                        let parsed = XmlTrack {
+                        let parsed = Track {
                             id: attribute(&attributes, "TrackID"),
                             title: attribute(&attributes, "Name"),
                             artist: attribute(&attributes, "Artist"),
+                            album: attribute(&attributes, "Album"),
+                            genre: attribute(&attributes, "Genre"),
+                            year: number(&attribute(&attributes, "Year")),
+                            track_number: number(&attribute(&attributes, "TrackNumber")),
+                            track_count: number(&attribute(&attributes, "TrackTotal")),
+                            composer: attribute(&attributes, "Composer"),
+                            key: attribute(&attributes, "Tonality"),
+                            colour: colour(&attribute(&attributes, "Colour")),
                             path: file_path(&attribute(&attributes, "Location")),
                             rating: stars(&attribute(&attributes, "Rating")),
                             comment: attribute(&attributes, "Comments"),
                             cues: Vec::new(),
+                            grid: None,
                         };
                         if closed {
                             library.tracks.push(parsed);
                         } else {
                             track = Some(parsed);
+                        }
+                    }
+                    "TEMPO" if in_collection => {
+                        // `Inizio` is in seconds and `Bpm` at two decimals.
+                        if let Some(current) = track.as_mut() {
+                            let inizio: f64 = attribute(&attributes, "Inizio").trim().parse().unwrap_or(0.0);
+                            let bpm: f64 = attribute(&attributes, "Bpm").trim().parse().unwrap_or(0.0);
+                            if bpm > 0.0 {
+                                // BPM × 100, the library's scale; a tempo no
+                                // grid can hold is left out rather than clamped
+                                // into a different one.
+                                let scaled = (bpm * 100.0).round();
+                                let in_range = (0.0..f64::from(u32::MAX)).contains(&scaled);
+                                if in_range {
+                                    let bpm_x100 = bpm_x100_of(scaled);
+                                    if bpm_x100 > 0 {
+                                        current.grid =
+                                            Some(crate::importer::ImportedGrid::constant(millis(inizio), bpm_x100));
+                                    }
+                                }
+                            }
                         }
                     }
                     "POSITION_MARK" => {
@@ -213,6 +268,18 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// A `u16` attribute, or nothing when it is absent, empty or not a number.
+fn number(text: &str) -> Option<u16> {
+    text.trim().parse::<u16>().ok().filter(|value| *value > 0)
+}
+
+/// rekordbox's `Colour` attribute, which it writes as `0xRRGGBB`.
+fn colour(text: &str) -> Option<u32> {
+    let text = text.trim();
+    let digits = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"))?;
+    u32::from_str_radix(digits, 16).ok().filter(|value| *value != 0)
+}
+
 /// Stars from rekordbox's `Rating`: 0, 51, 102, 153, 204, 255.
 fn stars(rating: &str) -> u8 {
     let value: u32 = rating.trim().parse().unwrap_or(0);
@@ -298,101 +365,71 @@ pub fn subset(library: &XmlLibrary, keep: &std::collections::BTreeSet<usize>) ->
     XmlLibrary { tracks, nodes }
 }
 
+/// This document as the collection [`crate::importer::import`] writes: its
+/// tracks, their cues, and its tree.
+///
+/// The import itself lives in the shared importer, so a rekordbox XML
+/// collection and a Mixxx library land through one path.
+#[must_use]
+pub fn collection(library: &XmlLibrary) -> crate::importer::Collection {
+    use crate::importer::{ImportedNode, ImportedTrack};
+    let tracks = library
+        .tracks
+        .iter()
+        .map(|track| ImportedTrack {
+            source_id: track.id.clone(),
+            path: track.path.clone(),
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+            rating: Some(track.rating),
+            comment: (!track.comment.trim().is_empty()).then(|| track.comment.clone()),
+            // rekordbox's eight colours are `ColorID` 1 to 8; the document
+            // carries an RGB value, which reaches the nearest one.
+            colour: track.colour.map(|rgb| crate::importer::colour_id_of_rgb(rgb).to_string()),
+            genre: text(&track.genre),
+            year: track.year.map(|value| value.to_string()),
+            track_no: match (track.track_number, track.track_count) {
+                (Some(no), Some(total)) => Some(format!("{no}/{total}")),
+                (Some(no), None) => Some(no.to_string()),
+                _ => None,
+            },
+            composer: text(&track.composer),
+            key: text(&track.key),
+            grid: track.grid.clone(),
+            cues: track.cues.iter().filter_map(imported_cue).collect(),
+            play_count: None,
+        })
+        .collect();
+    let nodes = library
+        .nodes
+        .iter()
+        .map(|node| ImportedNode {
+            name: node.name.clone(),
+            folder: node.folder,
+            depth: node.depth,
+            track_ids: node.track_ids.clone(),
+        })
+        .collect();
+    crate::importer::Collection { tracks, nodes }
+}
+
 /// Imports a parsed document through the writer.
 ///
 /// `progress` is told how many tracks are done of how many, after each.
 pub fn import(writer: &mut Writer, library: &XmlLibrary, progress: &mut dyn FnMut(usize, usize)) -> Result<XmlImportReport> {
-    let mut report = XmlImportReport::default();
-    // `TrackID` → the library's content id, for the playlists.
-    let mut ids: HashMap<&str, String> = HashMap::with_capacity(library.tracks.len());
-    let total = library.tracks.len();
-    for (done, track) in library.tracks.iter().enumerate() {
-        let label = if track.artist.is_empty() { track.title.clone() } else { format!("{} — {}", track.artist, track.title) };
-        let Some(path) = track.path.as_deref() else {
-            report.skipped.push(format!("{label}: not a file"));
-            progress(done + 1, total);
-            continue;
-        };
-        if !path.is_file() {
-            report.skipped.push(format!("{label}: {} is not there", path.display()));
-            progress(done + 1, total);
-            continue;
-        }
-        match writer.import_file(path) {
-            Ok(id) => {
-                report.imported += 1;
-                // What the file's tags do not carry and the document does.
-                if track.rating > 0 {
-                    writer.set_rating(&id, track.rating)?;
-                }
-                if !track.comment.trim().is_empty() {
-                    writer.set_comment(&id, track.comment.trim())?;
-                }
-                report.cues += add_cues(writer, &id, &track.cues)?;
-                report.tracks.push((id.clone(), track.title.clone()));
-                ids.insert(track.id.as_str(), id);
-            }
-            Err(crate::DbError::WriteRefused(reason)) => {
-                // Already in the library: reused, with its own cues kept.
-                match writer.track_id_at(path)? {
-                    Some(id) => {
-                        report.existing += 1;
-                        ids.insert(track.id.as_str(), id);
-                    }
-                    None => report.skipped.push(format!("{label}: {reason}")),
-                }
-            }
-            Err(other) => return Err(other),
-        }
-        progress(done + 1, total);
-    }
-
-    // The tree, in document order: a node's parent is the nearest open node
-    // one level up, so a stack of the ids made or reused so far finds it.
-    let mut parents: Vec<String> = vec![ROOT.to_owned()];
-    // Every node this run has made or reused, so two same-named siblings in
-    // the document pair off with two in the library rather than both landing
-    // in the first.
-    let mut claimed: HashSet<String> = HashSet::new();
-    for node in &library.nodes {
-        parents.truncate(node.depth + 1);
-        let parent = parents.last().cloned().unwrap_or_else(|| ROOT.to_owned());
-        let attribute = if node.folder { ATTRIBUTE_FOLDER } else { ATTRIBUTE_PLAYLIST };
-        let members: Vec<String> = if node.folder {
-            Vec::new()
-        } else {
-            let mut seen = HashSet::new();
-            node.track_ids
-                .iter()
-                .filter_map(|key| ids.get(key.as_str()).cloned())
-                .filter(|id| seen.insert(id.clone()))
-                .collect()
-        };
-        let id = if let Some(id) = existing_node(writer.library(), &parent, &node.name, attribute, &claimed)? {
-            report.playlists_replaced += 1;
-            if !node.folder {
-                // One transaction: a failure leaves the old members as they were.
-                let (changed, replacement) = writer.set_tracks_with_undo(&id, &members)?;
-                report.playlist_tracks += changed.rows;
-                report.replacements.extend(replacement);
-            }
-            id
-        } else {
-            report.playlists += 1;
-            let id = if node.folder {
-                writer.create_folder(&node.name, &parent)?
-            } else {
-                writer.create_playlist(&node.name, &parent)?
-            };
-            if !members.is_empty() {
-                report.playlist_tracks += writer.add_tracks(&id, &members)?.rows;
-            }
-            id
-        };
-        claimed.insert(id.clone());
-        parents.push(id);
-    }
-    Ok(report)
+    let report = crate::importer::import(writer, &collection(library), progress)?;
+    Ok(XmlImportReport {
+        imported: report.imported,
+        existing: report.existing,
+        skipped: report.skipped,
+        playlists: report.playlists,
+        playlists_replaced: report.playlists_replaced,
+        playlist_tracks: report.playlist_tracks,
+        cues: report.cues,
+        tracks: report.tracks,
+        replacements: report.replacements,
+    })
 }
 
 /// The names of the folders and playlists [`import`] would replace: those
@@ -423,37 +460,35 @@ pub fn same_named_lists(library: &Library, document: &XmlLibrary) -> Result<Vec<
     Ok(found)
 }
 
-/// The cues of a document track onto a library track. `Num` -1 is a memory
-/// cue; 0 and up is a hot cue by letter from A. Seconds become
-/// milliseconds; a mark with an `End` after its `Start` is a loop.
-fn add_cues(writer: &mut Writer, content: &str, cues: &[XmlCue]) -> Result<usize> {
-    let mut added = 0;
-    for cue in cues {
-        let kind = if cue.num < 0 {
-            0
-        } else {
-            // The slot as `djmdCue.Kind`: A to C are 1 to 3, kind 4 is
-            // unused, so D and everything after sit one higher; past P
-            // there is no slot.
-            let slot = u8::try_from(cue.num).unwrap_or(u8::MAX);
-            match slot {
-                0..=2 => slot + 1,
-                3..=15 => slot + 2,
-                _ => continue,
-            }
-        };
-        let in_ms = millis(cue.start_secs);
-        match cue.end_secs.map(millis).filter(|&out| out > in_ms) {
-            Some(out_ms) => {
-                writer.add_loop(content, kind, in_ms, out_ms, 0)?;
-            }
-            None => {
-                writer.add_cue(content, kind, in_ms)?;
-            }
-        }
-        added += 1;
+/// A tag the document may leave empty; empty is "the document says nothing",
+/// which must not overwrite what the file's own tags say.
+fn text(value: &str) -> Option<String> {
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+/// A `POSITION_MARK` in the importer's terms. `Num` -1 is a memory cue; 0 and
+/// up is a hot cue by letter from A. A mark with an `End` after its `Start`
+/// is a loop.
+fn imported_cue(cue: &XmlCue) -> Option<crate::importer::ImportedCue> {
+    let in_ms = millis(cue.start_secs);
+    if cue.num < 0 {
+        let mut memory = crate::importer::ImportedCue::point(0, in_ms);
+        memory.end_ms = cue.end_secs.map(millis).filter(|&out| out > in_ms);
+        return Some(memory);
     }
-    Ok(added)
+    let slot = usize::try_from(cue.num).ok()?;
+    let mut hot = crate::importer::ImportedCue::from_hot_slot(slot)?;
+    hot.position_ms = in_ms;
+    hot.end_ms = cue.end_secs.map(millis).filter(|&out| out > in_ms);
+    Some(hot)
+}
+
+/// A rounded BPM × 100 as the library's integer, the caller having checked
+/// it is inside `u32`'s range and not negative.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "range checked by the caller")]
+fn bpm_x100_of(scaled: f64) -> u32 {
+    scaled as u32
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to u32's range first")]
@@ -463,7 +498,7 @@ fn millis(secs: f64) -> u32 {
 
 /// A live folder or playlist under `parent` with this name and kind that this
 /// run has not used yet: the first in tree order.
-fn existing_node(
+pub(crate) fn existing_node(
     library: &Library,
     parent: &str,
     name: &str,
@@ -540,11 +575,7 @@ mod tests {
         let track = |id: &str| XmlTrack {
             id: id.to_owned(),
             title: id.to_owned(),
-            artist: String::new(),
-            path: None,
-            rating: 0,
-            comment: String::new(),
-            cues: Vec::new(),
+            ..XmlTrack::default()
         };
         let node = |name: &str, folder: bool, depth: usize, track_ids: &[&str]| XmlNode {
             name: name.to_owned(),

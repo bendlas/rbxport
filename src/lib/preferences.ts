@@ -335,6 +335,14 @@ export interface AdvancedPreferences {
   /** Library Protection: refuse every edit, whatever rekordbox is doing. */
   protectLibrary: boolean;
   /**
+   * Mixxx integration: File › Import Mixxx Library…, which reads Mixxx's
+   * `mixxxdb.sqlite` and imports its playlists, crates, beat grids, cues,
+   * keys, ratings and colours. RBXport's own, not rekordbox's — it is off by
+   * default so that installing rbxport changes nothing until it is asked to,
+   * and so a preference saved before it existed has it off.
+   */
+  mixxxIntegration: boolean;
+  /**
    * Browse › "Write metadata edits to the audio file's tags" (#1238): an
    * edited title, artist, album, year, track or disc number, original artist,
    * composer, remixer, lyricist, genre, label or key is also written into the
@@ -480,6 +488,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     relocateUserFolders: false,
     myTagComments: false,
     protectLibrary: true,
+    mixxxIntegration: false,
     writeMetadataTags: false,
     doubleClickToEdit: false,
     duplicateTracks: "ask",
@@ -682,6 +691,8 @@ export function sanitisePreferences(value: unknown): Preferences {
       protectLibrary: bool(advanced.protectLibrary, hasStoredSection ? false : d.advanced.protectLibrary),
       // Never inherited: anything but a stored `true` is off (#1238).
       writeMetadataTags: bool(advanced.writeMetadataTags, false),
+      // Likewise: a preference stored before Mixxx import existed is off.
+      mixxxIntegration: bool(advanced.mixxxIntegration, false),
       doubleClickToEdit: bool(advanced.doubleClickToEdit, d.advanced.doubleClickToEdit),
       myTagComments: bool(advanced.myTagComments, d.advanced.myTagComments),
       duplicateTracks: oneOf(advanced.duplicateTracks, DUPLICATE_TRACKS, d.advanced.duplicateTracks),

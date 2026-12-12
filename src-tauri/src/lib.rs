@@ -20,6 +20,7 @@ pub mod analysis;
 mod analysis_extensions;
 mod analysis_pipeline;
 pub mod commands;
+mod mixxx_import;
 mod usb_import;
 pub mod cues;
 pub mod details;
@@ -761,6 +762,9 @@ pub fn run() {
             commands::itunes_library_at,
             commands::import_itunes_selected,
             commands::export_xml,
+            mixxx_import::mixxx_default_library,
+            mixxx_import::mixxx_library_at,
+            mixxx_import::import_mixxx,
             commands::list_backups,
             commands::backup_directory,
             commands::open_backup_directory,

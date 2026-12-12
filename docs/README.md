@@ -40,6 +40,7 @@ Commands in these guides run from the repository root unless stated otherwise.
 - [Library backups](reference/backups.md): how backups are created and restored, and why.
 - [Keyboard commands](reference/shortcut-commands.md): how a key, a menu item and a button run one shared command, and the audit of every bound action against rekordbox's menu bar.
 - [Auto Relocate search folders](reference/auto-relocate-search-folders.md): rekordbox's Auto Relocate search-folder preferences compared with rbxport, and the gaps (research for #487).
+- [Mixxx interop](reference/mixxx-interop.md): what rbxport reads from `mixxxdb.sqlite`, the schema gate, cue and beat units, the offset table and which parts of it are measured, and the cue types it deliberately drops.
 - [Library Undo coverage](reference/library-undo.md): which library actions Edit › Undo reverses, which are permanent or external, and the follow-up tickets.
 - [LINK behavior and hardware coverage](reference/link-testing.md): device dialects, behavior catalog, and physical checks.
 - [Analysis crate](../crates/rbl-analysis/README.md): algorithm reading path and evaluation tools.

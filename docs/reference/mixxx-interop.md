@@ -1,0 +1,228 @@
+# Mixxx interop
+
+[Documentation](../README.md)
+
+What rbxport knows about Mixxx's library, how a Mixxx library is imported, and
+which parts of the mapping are measured rather than assumed. Written against
+Mixxx 2.5 (schema 39) and the plan in
+[`docs/plans/mixxx-interop.md`](../plans/mixxx-interop.md). Evidence markers:
+`[OBS]` observed, `[ASSUME]`, `[UNKNOWN]`.
+
+Mixxx stays the source of truth: this imports from Mixxx. Nothing is written
+back yet, and no Mixxx table or column is ever created in `master.db`.
+
+## Turning it on
+
+Preferences › Advanced › Mixxx › **Import from a Mixxx library** (off by
+default; a preference stored before the switch existed is off). It adds
+`File › Import Mixxx Library…`, which opens the Sync Manager on a Mixxx column:
+the library's playlists and crates in the same tree the iTunes column uses,
+ticked and imported with the same button, the same summary and the same
+single Edit › Undo entry.
+
+The library read is `mixxxdb.sqlite` from
+
+| Platform | Default location `[OBS]` |
+| --- | --- |
+| Linux | `~/.mixxx/mixxxdb.sqlite` |
+| macOS | `~/Library/Application Support/Mixxx/mixxxdb.sqlite` |
+| Windows | `%LOCALAPPDATA%\Mixxx\mixxxdb.sqlite` |
+
+Mixxx's database can be moved, so when the default is absent — or the column's
+**Choose…** is used — a file picker asks. A chosen path is not remembered
+yet.
+
+## Schema gate
+
+`library.settings` carries `mixxx.schema.version`. `rbl_mixxx::library` reads
+it first and refuses anything but the versions it was written against:
+
+| Accepted | Mixxx | Notes |
+| --- | --- | --- |
+| 39 | 2.5.x | the version this was developed against `[OBS]` |
+| 40 | `main` after 2.5 | column sets unchanged from 39 for the tables read here `[OBS]` |
+
+Older versions are refused rather than guessed at: the columns these queries
+name changed at revisions 12, 22, 31, 32, 35 and 40 of Mixxx's
+`res/schema.xml`. The error names the version found and the versions accepted.
+
+The link is opened `SQLITE_OPEN_READ_ONLY` with no create flag, so a missing
+or unreadable database fails instead of producing an empty one, and a
+`-wal`/hot journal that cannot be read is refused rather than read torn.
+
+## Units
+
+Two different units appear in Mixxx's rows and they must not be confused.
+
+- A **cue** position and length are *engine sample positions*: frames ×
+  `kEngineChannelCount` `[OBS mixxx::kEngineChannelCount]`, which is
+  `audio::ChannelCount::stereo()` — the constant 2, whatever the file is. So
+  `ms = position / (samplerate × 2) × 1000`, rounded.
+- A **beat** frame position is a plain frame number:
+  `ms = frame_position / samplerate × 1000`, rounded, with no channel factor.
+
+`cues.position` and `cues.length` are declared `INTEGER` but old rows hold
+REAL `[OBS: 7,783 of 51,656 rows are `real`]`. Both are read through one
+numeric helper, so a REAL position is not silently dropped.
+
+Mono files are the trap: dividing by the *file's* channel count rather than by
+the constant 2 doubles every cue time on a mono track. The fixture library has
+a mono track for that reason.
+
+## Timing offsets
+
+Mixxx and rekordbox do not both trim encoder delay, and Mixxx's own reader for
+rekordbox sticks compensates per decoder and per MP3 case
+(`src/library/rekordbox/rekordboxfeature.cpp`):
+
+| Case | `CoreAudio` | MAD | `FFmpeg` |
+| --- | --- | --- | --- |
+| MP3 A | 12 ms | 26 ms | 0 |
+| MP3 B | 13 ms | 0 | 0 |
+| MP3 C | 26 ms | 0 | 0 |
+| MP3 D | 50 ms | 26 ms | 26 ms |
+| `.m4a` | 48 ms | — | — |
+| FLAC, WAV, AIFF, Ogg | 0 | 0 | 0 |
+
+rbxport's `rbl_mixxx::offset` carries this table and classifies an MP3 into
+case A–D with `rbl_core::mpeg::rekordbox_lead_frames`, the same function the
+timeline work uses.
+
+**Status: not measured.** `Offset::detection_order()` currently returns zero
+for every format and case, and the report prints the reason for each track, so
+nothing is shifted silently. Until the fixture harness with transients at
+known positions is run — a transient placed at a known frame, a cue on it in
+Mixxx, and the difference read back — every offset is `[UNKNOWN]` and the
+import is delay-for-delay what rekordbox itself would see. The sign of the
+correction matters and is not assumed.
+
+`[UNKNOWN]` Whether Mixxx's `FFmpeg` path trims AAC priming the way rbxport's
+declared timeline does.
+
+## Beat grids
+
+`library.beats` is a protobuf blob and `beats_version` says which message:
+
+| Version | Message | Handling |
+| --- | --- | --- |
+| `BeatGrid-1.0` | legacy 16-byte `BeatGridV1Data` (bpm, first beat, both `double`) | constant grid |
+| `BeatGrid-2.0` | `mixxx.track.io.BeatGrid` — `bpm`, `first_beat` | constant grid |
+| `BeatMap-1.0` | `mixxx.track.io.BeatMap` — repeated `Beat { frame_position, enabled, source }` | imported as beats when every enabled beat sits on one tempo; otherwise the first anchor and the average tempo, and the summary says "grid approximated" |
+
+`Beat.source` is `ANALYZER`, `FILE_METADATA` or `USER`; an `enabled: false`
+beat is a marker the user switched off and is not imported. Reading is
+hand-rolled over `rbl_core::protobuf` (varints, fixed64, length-delimited)
+rather than pulling in `prost` for two frozen schemas.
+
+The grid is written the way `analysis.rs` writes one: `.DAT` with `PQTZ` and
+its tempo/beat list, an `.EXT` beside it, `set_complete_local_analysis`, and
+the analysis files journalled through `FileJournal` so a failure leaves the
+previous ones in place. `library.bpm_lock` is *not* yet turned into an
+Analysis Lock; that is Phase 3 of the plan.
+
+## Keys
+
+`library.key_id` is `mixxx.track.io.key.ChromaticKey`
+(`INVALID=0, C_MAJOR=1 … B_MINOR=24`); `library.key` is display text that may
+be a Camelot code (`8A`), an Open Key code (`1d`) or a scale name. rbxport
+takes the numeric key when it has one and parses the text otherwise, then
+writes rekordbox's spelling:
+
+| Mixxx | Mixxx writes | rekordbox `ScaleName` |
+| --- | --- | --- |
+| 12 chromatic majors and minors | `Bbm`, `Gbm`, `Dbm` … | `A#m`, `F#m`, `C#m` … |
+
+Camelot is `(chromatic − 1) % 12` for the letter and major/minor for A/B;
+1A is `G#m`/`Abm` in that ordering, not `Am` `[OBS, pinned by test]`.
+
+An unknown or unparseable key leaves `djmdKey` alone rather than defaulting to
+C major.
+
+## Cues
+
+| Mixxx `cues.type` | Meaning | Imported as |
+| --- | --- | --- |
+| 1 | Hot cue | Hot cue on pad `hotcue + 1` (A–P); past P is not imported |
+| 2 | Main cue | Memory cue, label kept |
+| 4 | Loop | Memory cue with an out point (a saved loop off the pads) |
+| 3, 5, 6, 7, 8 | Beat, Jump, Intro, Outro, N60dB | not imported |
+
+Intro, Outro and N60dB are **not** imported on purpose. In a 20,661-track
+library the analyser had made 11,145 intro, 11,146 outro and 11,146 N60dB
+markers, every one of them unlabelled and carrying the same colour; importing
+them would put three memory cues on every track that rekordbox never showed
+anyone. A type 3 or 5 marker is a Mixxx-only concept with no library row.
+
+Colours are mapped to the nearest of rekordbox's eight cue `ColorID`s by RGB
+distance. Mixxx's ordinal 0 means "no colour chosen" and maps to no colour
+rather than to black.
+
+## Playlists and crates
+
+- `Playlists.hidden = 0` is a playlist a person made; `hidden = 1` is Mixxx's
+  Auto DJ queue and `hidden = 2` is a history list. Only 0 is imported as a
+  playlist `[OBS: 15 of 405 in the reference library]`.
+- Playlist order is `PlaylistTracks.position`. Mixxx's playlists are flat —
+  there is no parent column — so they all land in one top-level folder named
+  **Mixxx**.
+- Crates have no order at all (`crate_tracks` is a set), so they are imported
+  under **Mixxx Crates** ordered by artist then title, and the summary says so.
+- A track is imported when a ticked list holds it. Its id is remembered per
+  import so the second list that holds it points at the same library row.
+
+## Fields mapped
+
+| Mixxx | rbxport | Note |
+| --- | --- | --- |
+| `artist`, `title`, `album`, `album_artist`, `composer`, `genre`, `grouping` | same | empty is not a value: the file's own tag stands |
+| `tracknumber`, `tracktotal`, `year` | `TrackNo`, `TrackTotal`, `Year` | |
+| `comment` | `Commnt` | |
+| `duration` | `Length` | |
+| `rating` | `Rating` | 0–5 both sides |
+| `key_id` / `key` | `djmdKey.ScaleName` | see above |
+| `color` | `ColorID` | nearest of rekordbox's palette |
+| `bpm` | grid tempo | through the grid, not a `BPM` column edit |
+| `replaygain`, `replaygain_peak` | nothing | a linear ratio against Auto Gain's dB; Phase 4 |
+| `timesplayed`, `last_played_at` | nothing yet | Phase 4, with the history lists |
+| `datetime_added` | import time | see `[UNKNOWN]` below |
+| analysis blobs, waveforms | nothing | rbxport analyses its own |
+
+## What the report prints
+
+```
+cargo run -p rbl-mixxx --example report -- ~/.mixxx/mixxxdb.sqlite
+```
+
+It opens the library read-only, maps everything, and writes nothing: the
+counts, the list tree, the first twenty tracks with their grid, key and cue
+counts, and every `[UNKNOWN]` the mapping hit. Run against the reference
+library (schema 39, 20,661 live rows, 15 playlists, 59 crates):
+
+```
+would import 9471 tracks (9471 with no file on this machine),
+780 with a grid, 8168 cues, 76 list nodes
+```
+
+The `(no file on this machine)` count is expected: the reference copy came from
+another computer, so the paths point at files that are not here. The import
+reports them the way the XML import reports a missing file.
+
+## Fixtures
+
+`crates/rbl-mixxx/tests/fixture.rs` builds a `mixxxdb.sqlite` in a temporary
+directory with Mixxx 2.5's schema, then inserts: tracks in MP3, FLAC, WAV,
+Ogg and mono variants, a `BeatGrid-2.0`, a `BeatMap-1.0` with a disabled beat,
+a legacy `BeatGrid-1.0`, hot cues, a main cue, an intro marker that must be
+dropped, a loop, a rated and coloured track, playlists in a known order and a
+crate. `tests/reading.rs` covers the decoding, `tests/import.rs` covers the
+whole path through `rbl_db::importer` into a real `.pdb` and its analysis
+files.
+
+## Still unknown
+
+- The offsets above, until the transient harness is run.
+- Which writer path carries "times played" for a local track, and whether a
+  Mixxx history list should become rbxport history entries or a count.
+- Whether `bpm_lock` means the same thing as rekordbox's Analysis Lock.
+- Whether `datetime_added` can be honoured on import, or whether a new row is
+  always "added now".

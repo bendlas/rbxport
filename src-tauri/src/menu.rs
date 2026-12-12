@@ -290,6 +290,14 @@ fn build_with_labels<R: Runtime>(
     let import_itunes =
         MenuItemBuilder::with_id("import-itunes", label(labels, "Import iTunes Library xml…"))
             .build(app)?;
+    // RBXport's own, after the two files rekordbox reads: a Mixxx library is
+    // a database this app imports from, worded like the two above it. Shown
+    // only while Mixxx integration is turned on in Preferences (the
+    // interface greys or hides it; the item itself is always built so the
+    // menu can be rebuilt without a restart).
+    let import_mixxx =
+        MenuItemBuilder::with_id("import-mixxx", label(labels, "Import Mixxx Library…"))
+            .build(app)?;
     let export_xml = MenuItemBuilder::with_id(
         "export-xml",
         label(labels, "Export Collection in xml format…"),
@@ -338,6 +346,7 @@ fn build_with_labels<R: Runtime>(
         .item(&import_folder)
         .item(&import_xml)
         .item(&import_itunes)
+        .item(&import_mixxx)
         .separator()
         .item(&missing)
         .item(&duplicates)

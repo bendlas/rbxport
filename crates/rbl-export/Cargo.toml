@@ -25,6 +25,10 @@ serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+# Writing an imported track's grid (see `import_grid`): the library's rows and
+# the analysis files beside them. Not a dependency of anything else in this
+# crate, which reads an index and writes a stick.
+rbl-db = { path = "../rbl-db" }
 
 [dev-dependencies]
 flate2 = "1"
@@ -32,7 +36,6 @@ mp3lame-encoder = "0.2.5"
 tracing-subscriber = "0.3"
 tempfile = "3"
 rbl-anlz = { path = "../rbl-anlz" }
-rbl-db = { path = "../rbl-db" }
 rbl-index = { path = "../rbl-index" }
 rbl-audio = { path = "../rbl-audio" }
 rbl-analysis = { path = "../rbl-analysis" }

@@ -4187,6 +4187,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbl-mixxx"
+version = "1.12.0"
+dependencies = [
+ "dirs 5.0.1",
+ "rbl-anlz",
+ "rbl-core",
+ "rbl-db",
+ "rbl-export",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tracing",
+]
+
+[[package]]
 name = "rbl-nfs"
 version = "1.12.0"
 dependencies = [
@@ -4262,6 +4279,7 @@ dependencies = [
  "rbl-export",
  "rbl-index",
  "rbl-link",
+ "rbl-mixxx",
  "rbl-onelibrary",
  "rbl-pdb",
  "rbl-prolink",

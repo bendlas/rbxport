@@ -8,6 +8,7 @@ pub mod ids;
 pub mod mp4;
 pub mod mpeg;
 pub mod musickey;
+pub mod protobuf;
 pub mod time;
 pub mod xml;
 

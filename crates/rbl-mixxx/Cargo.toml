@@ -1,0 +1,28 @@
+[package]
+name = "rbl-mixxx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Read-only access to a Mixxx library (mixxxdb.sqlite) for import and sync."
+
+[lints]
+workspace = true
+
+[dependencies]
+rbl-core = { path = "../rbl-core" }
+rbl-db = { path = "../rbl-db" }
+# The same pin rbl-db uses, and here without a cipher: a Mixxx library is a
+# plain SQLite file, so no SQLCipher key handling is involved.
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+dirs = "5"
+
+[dev-dependencies]
+tempfile = "3"
+# The import test writes into a real rbxport library.
+rbl-anlz = { path = "../rbl-anlz" }
+rbl-export = { path = "../rbl-export" }

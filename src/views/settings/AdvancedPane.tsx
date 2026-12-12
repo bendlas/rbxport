@@ -205,6 +205,18 @@ export function AdvancedPane({ tab, summary }: {
             onChange={(protectLibrary) => { void setLibraryProtection(protectLibrary); }}
           />
         </Section>
+        {/* RBXport's own, not rekordbox's: reading a Mixxx library. Off by
+            default; while off, File › Import Mixxx Library… imports nothing. */}
+        <Section title="Mixxx">
+          <Toggle
+            label={t("Import from a Mixxx library")}
+            checked={advanced.mixxxIntegration}
+            onChange={(mixxxIntegration) => set({ mixxxIntegration })}
+          />
+          <Note>
+            {t("Adds File › Import Mixxx Library…, which reads Mixxx's mixxxdb.sqlite and imports the playlists and crates you tick: their files, beat grids, hot cues, loops, keys, ratings and colours. Mixxx stays the library you build sets in; nothing is written back to it.")}
+          </Note>
+        </Section>
         {/* RBXport's own opt-in (#1238), not on rekordbox's Browse tab. */}
         <Section title="Audio file tags">
           <Toggle

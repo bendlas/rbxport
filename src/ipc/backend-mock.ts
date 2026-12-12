@@ -3576,6 +3576,20 @@ export function createMockBackend(options: MockOptions = {}): Backend {
     },
     exportLoopWav: () => wait(null),
     importItunes: () => wait(null),
+    mixxxDefaultLibrary: () => wait("/home/dj/.local/share/mixxx/mixxxdb.sqlite"),
+    chooseMixxxLibrary: () => wait(null),
+    mixxxLibraryAt: (path) => wait({
+      path,
+      schemaVersion: 39,
+      tracks: 3,
+      tree: [
+        { id: "mixxx:folder:playlists", name: "Mixxx", kind: "folder", depth: 1 },
+        { id: "mixxx:p:1", name: "Set", kind: "playlist", depth: 2 },
+        { id: "mixxx:folder:crates", name: "Mixxx Crates", kind: "folder", depth: 1 },
+        { id: "mixxx:c:1", name: "DnB", kind: "playlist", depth: 2 },
+      ],
+    }),
+    importMixxx: (_path, ids) => wait({ imported: ids.length, existing: 0, skipped: [], playlists: ids.length, cues: 0, tracks: [] }),
     itunesDefaultLibrary: () => wait({
       path: "/Users/dj/Music/Music/Library.xml",
       tree: [

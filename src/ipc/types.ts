@@ -558,6 +558,28 @@ export interface Backend {
    */
   importItunesSelected(path: string, ids: readonly string[], confirmReplace: ConfirmReplace): Promise<XmlImportReport | null>;
   /**
+   * The Mixxx library Mixxx keeps on this machine, when there is one. Null on
+   * a machine that has never run Mixxx, so the caller can offer
+   * {@link chooseMixxxLibrary} instead.
+   */
+  mixxxDefaultLibrary(): Promise<string | null>;
+  /**
+   * Picks a `mixxxdb.sqlite` in the file dialog and reads its playlists and
+   * crates. Null when the dialog is cancelled.
+   */
+  chooseMixxxLibrary(): Promise<MixxxLibrary | null>;
+  /**
+   * The Mixxx library at `path`, read for its tree. Nothing is imported.
+   */
+  mixxxLibraryAt(path: string): Promise<MixxxLibrary>;
+  /**
+   * Imports the ticked Mixxx playlists and crates — `mixxx:p:<id>` and
+   * `mixxx:c:<id>` ids from a {@link MixxxLibrary} tree — with their tracks,
+   * beat grids, cues, keys, ratings and colours. An empty selection imports
+   * the whole collection.
+   */
+  importMixxx(path: string, ids: readonly string[], confirmReplace: ConfirmReplace): Promise<XmlImportReport | null>;
+  /**
    * Writes the collection as rekordbox's XML where the platform's save
    * dialog says; resolves to how many tracks, or null when cancelled.
    */
@@ -1938,6 +1960,19 @@ export interface ItunesLibrary {
   path: string;
   /** Folders and playlists only, ids `itunes:<index>`, top level at depth 1. */
   tree: TreeNode[];
+}
+
+/** A Mixxx library read for File › Import Mixxx Library…, before anything is
+ * imported: where its database is, and its lists to tick from. */
+export interface MixxxLibrary {
+  path: string;
+  /** The `mixxx.schema.version` the database reports. */
+  schemaVersion: number;
+  /** The two folders, the playlists and the crates, top level at depth 1, ids
+   * `mixxx:p:<id>` and `mixxx:c:<id>`. */
+  tree: TreeNode[];
+  /** How many tracks the collection holds. */
+  tracks: number;
 }
 
 export interface XmlImportReport {

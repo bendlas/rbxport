@@ -1,9 +1,11 @@
 # Mixxx interop
 
-Plan prepared December 12, 2026. This is proposed work. Nothing here is
-implemented, validated against a real Mixxx library, or accepted as product
-scope. Evidence markers follow the usual convention: `[OBS]` observed in
-source, `[ASSUME]`, `[UNKNOWN]`.
+Plan prepared December 12, 2026. Phases 0–2 and the import half of Phase 3's
+follow-up are **implemented**; Phase 4 (writeback) is not started, and the
+offset measurements Phase 0 asked for are still outstanding. What was measured
+lives in [the reference page](../reference/mixxx-interop.md), not here.
+Evidence markers follow the usual convention: `[OBS]` observed in source,
+`[ASSUME]`, `[UNKNOWN]`.
 
 Scope: rbxport imports a Mixxx library into its rekordbox library, and later
 writes a chosen set of changes back to Mixxx. Mixxx stays the source of truth.
@@ -341,7 +343,8 @@ the shared intermediate exist from phase 1.
 | Rating | 0–5 | 0–5 | Direct. |
 | Colour | RGB int | `ColorID` 1..8 | Nearest palette entry by RGB distance; keep the exact RGB in the sidecar. |
 | Hot cues | `cues.type=1`, `hotcue`, label, color | hot cue banks A–H, colour index, comment | Bank = index; RGB → nearest cue colour index; label → comment. |
-| Main / Intro / Outro / Jump | `cues.type` 2/6/7/5 | memory cue with comment | Import as memory cues with the type in the comment. |
+| Main | `cues.type=2`, label | memory cue | One per track, label kept. |
+| Intro / Outro / Jump / Beat / N60dB | `cues.type` 6/7/5/3/8 | nothing | Mixxx's own vocabulary, and almost entirely its analyser's: three unlabelled markers on every track. Dropped, and the report says how many. |
 | Loops | `cues.type=4`, `length` | loop cue with end | `add_loop` with the end converted like the position. |
 | Play count / last played | `timesplayed`, `last_played_at`, history lists | history + `record_play` | Phase 4; history lists give the timestamps. |
 | Collections | `Playlists` (flat, ordered), `crates` (unordered) | folders + playlists | `Mixxx` / `Mixxx Crates` roots; crates ordered by artist, title. |
@@ -351,7 +354,7 @@ the shared intermediate exist from phase 1.
 
 ## Phases
 
-### Phase 0 — fixtures and evidence (small, blocking)
+### Phase 0 — fixtures and evidence (small, blocking) — fixture done, offsets outstanding
 
 - A fixture builder that creates a `mixxxdb.sqlite` at schema 39 and 40 from
   Mixxx's own `res/schema.xml` migrations, with a handful of synthetic tracks,
@@ -367,7 +370,14 @@ Acceptance: fixtures produce the same mapping output twice in a row; the real
 library parses with zero decoded-row errors and a count matching
 `SELECT count(*) FROM library WHERE mixxx_deleted = 0`.
 
-### Phase 1 — `rbl-mixxx`, read and map only
+Done: the fixture builder and the reference page. Outstanding: the real
+library *on this machine*, and the transient harness that turns the offset
+table from a citation into a measurement. Until then `offset.rs` returns zero
+and prints its reason per track. A copy of a library from another computer
+does satisfy the count check, which is how the reader was verified
+(20,661 rows, zero decode errors), but not the offset check.
+
+### Phase 1 — `rbl-mixxx`, read and map only — done
 
 - `Library::open` with the schema gate; playlists, crates, collection, tracks,
   grids, keys, cues.
@@ -379,7 +389,10 @@ Acceptance: the diff report on the real library lists every track with its
 mapped grid, cues and metadata, and every `[UNKNOWN]` the mapping hit. No
 writes anywhere.
 
-### Phase 2 — import command and interface
+Done as `crates/rbl-mixxx/examples/report.rs`; run against the reference
+library it reports 9,471 tracks, 780 grids and 8,168 cues.
+
+### Phase 2 — import command and interface — done
 
 - `rbl_db::import::Collection` and the XML/iTunes adapters onto it (behaviour
   preserving; existing tests must pass unchanged).
@@ -394,6 +407,13 @@ writes anywhere.
 Acceptance: importing a fixture playlist creates tracks, playlist order,
 grids, cues and colour; the import is one undo; a second import of the same
 fixture adds nothing and replaces list members in place.
+
+Done, with one shape change worth recording: the shared intermediate is
+`rbl_db::importer::{Collection, ImportedTrack, ImportedNode, ImportedCue,
+ImportedGrid}`, not `rbl_db::import::Collection`, and the XML and iTunes
+importers now map *through* it, which gave the XML path `TEMPO`, `Tonality`,
+`Genre`, `Album`, `Colour`, `Year`, `TrackNo` and `Composer` on the way. A
+constant grid from an XML `TEMPO` is written the same way a Mixxx grid is.
 
 ### Phase 3 — analysis interplay
 
