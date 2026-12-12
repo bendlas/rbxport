@@ -712,6 +712,32 @@ export function SyncManager({ windowed = false, onClose, onSynced, onReady, onOp
     return ids;
   }, [mixxxNodes, mixxxTicked]);
 
+  // With the preference on, the column is there to be found: Mixxx's own
+  // library is read as soon as the manager opens, and a library chosen by hand
+  // wins from then on. Once only, so a profile without one is not re-read on
+  // every render.
+  const mixxxDefaultTried = useRef(false);
+  useEffect(() => {
+    if (mixxxDefaultTried.current || !preferences.advanced.mixxxIntegration || mixxx) return;
+    mixxxDefaultTried.current = true;
+    setMixxxLoading(true);
+    void (async () => {
+      try {
+        const backend = await getBackend();
+        const path = await backend.mixxxDefaultLibrary();
+        const library = path ? await backend.mixxxLibraryAt(path) : null;
+        if (!library) return;
+        setMixxx(library);
+        setMixxxTicked(new Set());
+        setMixxxCollapsed(new Set(library.tree.filter((n) => n.kind === "folder" && n.depth > 1).map((n) => n.id)));
+      } catch (e) {
+        setMixxxError(errorMessage(e));
+      } finally {
+        setMixxxLoading(false);
+      }
+    })();
+  }, [preferences.advanced.mixxxIntegration, mixxx]);
+
   const chooseMixxx = useCallback(() => {
     setMixxxError("");
     setMixxxLoading(true);

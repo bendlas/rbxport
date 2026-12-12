@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __setBackend, getBackend } from "@/ipc/client";
-import type { Backend, Device, DeviceSyncState, ItunesLibrary, SyncDeviceReport, SyncProgress, TreeNode, ExportProgress } from "@/ipc/types";
+import type { Backend, Device, DeviceSyncState, ItunesLibrary, MixxxLibrary, SyncDeviceReport, SyncProgress, TreeNode, ExportProgress } from "@/ipc/types";
 import type { SyncEstimate } from "@/ipc/types";
 import { SyncManager, type UsbExportTarget } from "./SyncManager";
 import { PreferencesProvider } from "@/store/usePreferences";
@@ -81,6 +81,9 @@ let progress: ((p: SyncProgress) => void) | null;
 let onClose: ReturnType<typeof vi.fn>;
 let rekordboxOpen: boolean;
 let itunesLibrary: ItunesLibrary | null;
+let mixxxLibrary: MixxxLibrary | null;
+const importMixxx = vi.fn((_path: string, ids: readonly string[], _ask?: unknown) =>
+  Promise.resolve({ imported: ids.length, existing: 0, skipped: [], playlists: ids.length, cues: 3, tracks: [] }));
 let importItunesSelected: ReturnType<typeof vi.fn>;
 let itunesDefault: ReturnType<typeof vi.fn>;
 
@@ -135,6 +138,8 @@ beforeEach(async () => {
   confirmExport = vi.fn(() => Promise.resolve(true));
   openPreferences = vi.fn(() => Promise.resolve(true));
   itunesLibrary = null;
+  mixxxLibrary = null;
+  importMixxx.mockClear();
   itunesDefault = vi.fn(() => Promise.resolve(itunesLibrary));
   importItunesSelected = vi.fn(() => Promise.resolve({ imported: 5, existing: 0, skipped: [], playlists: 1, cues: 0, tracks: [] }));
   __setBackend({
@@ -145,6 +150,10 @@ beforeEach(async () => {
       return () => { libraryChanged = undefined; };
     },
     itunesDefaultLibrary: itunesDefault,
+    mixxxDefaultLibrary: () => Promise.resolve(mixxxLibrary?.path ?? null),
+    mixxxLibraryAt: (path: string) => Promise.resolve(mixxxLibrary?.path === path ? mixxxLibrary : null),
+    chooseMixxxLibrary: () => Promise.resolve(null),
+    importMixxx: importMixxx,
     chooseItunesLibrary: () => Promise.resolve(null),
     importItunesSelected,
     listDevices,
@@ -2181,4 +2190,47 @@ it("does not claim unavailable cue data matches after a grid-only no-op", async 
   await settle();
   expect(status()).toContain(warning);
   expect(status()).not.toContain("cues and beat grids already match");
+});
+
+it("reads Mixxx's own library into a column when the preference is on", async () => {
+  act(() => root.unmount());
+  mixxxLibrary = {
+    path: "/home/dj/.mixxx/mixxxdb.sqlite",
+    schemaVersion: 39,
+    tracks: 9471,
+    tree: [
+      { id: "mixxx:playlists", name: "Mixxx", kind: "folder", depth: 1 },
+      { id: "mixxx:p:1", name: "Warm Up", kind: "playlist", depth: 1 },
+      { id: "mixxx:c:1", name: "Favourites", kind: "playlist", depth: 1 },
+    ],
+  };
+  root = createRoot(host);
+  act(() => {
+    const preferences = {
+      ...DEFAULT_PREFERENCES,
+      advanced: { ...DEFAULT_PREFERENCES.advanced, protectLibrary: false, mixxxIntegration: true },
+    };
+    root.render(<PreferencesProvider value={{ preferences, update: vi.fn(), reset: vi.fn() }}><SyncManager onClose={onClose} /></PreferencesProvider>);
+  });
+  await settle();
+  const column = host.querySelector('section[aria-label="Mixxx"]');
+  expect(column).not.toBeNull();
+  expect(column?.textContent).toContain("Warm Up");
+  expect(column?.textContent).toContain("Favourites");
+  expect(host.querySelector('button[aria-label="Import selected Mixxx lists"]')?.hasAttribute("disabled")).toBe(true);
+
+  // Ticking a list and pressing SYNC imports it by id. The first row is the
+  // folder over both lists, which ticks what is under it.
+  const row = [...host.querySelectorAll('section[aria-label="Mixxx"] label')][1];
+  if (!row) throw new Error("the Mixxx column lists no playlists");
+  act(() => row.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+  const sync = host.querySelector<HTMLButtonElement>('button[aria-label="Import selected Mixxx lists"]');
+  expect(sync?.disabled).toBe(false);
+  click(sync);
+  await settle();
+  expect(importMixxx).toHaveBeenCalledWith("/home/dj/.mixxx/mixxxdb.sqlite", ["mixxx:p:1"], expect.anything());
+});
+
+it("has no Mixxx column while the preference is off", () => {
+  expect(host.querySelector('section[aria-label="Mixxx"]')).toBeNull();
 });
