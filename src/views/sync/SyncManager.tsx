@@ -23,7 +23,7 @@ import { ArrowLeft, ArrowRight, LoaderCircle, Search, Settings2, X } from "lucid
 
 import { EjectIcon, FolderIcon, ListIcon, SmartListIcon } from "@/components/icons";
 import { getBackend } from "@/ipc/client";
-import type { CatalogInspection, Device, DeviceSyncState, ExportReport, FormatLayout, ItunesLibrary, MissingExportFile, SyncDeviceReport, SyncEstimate, SyncMigrationBinding, TreeNode } from "@/ipc/types";
+import type { CatalogInspection, Device, DeviceSyncState, ExportReport, FormatLayout, ItunesLibrary, MissingExportFile, MixxxLibrary, SyncDeviceReport, SyncEstimate, SyncMigrationBinding, TreeNode } from "@/ipc/types";
 import { deviceCatalogStatus } from "@/lib/deviceCatalogStatus";
 import { formatSpace } from "@/lib/devices";
 import { errorMessage } from "@/lib/errorMessage";
@@ -179,7 +179,7 @@ function playlistRows(
   visible: readonly TreeNode[], nodes: readonly TreeNode[], byId: ReadonlyMap<string, TreeNode>,
   selected: ReadonlySet<string>, collapsed: ReadonlySet<string>,
   setSelected: UpdatePlaylistSet, setCollapsed: UpdatePlaylistSet,
-  busy: boolean, view: "itunes" | "tree" | "search",
+  busy: boolean, view: "itunes" | "tree" | "search" | "mixxx",
 ) {
   return visible.map(node => {
     const folder = node.kind === "folder";
@@ -187,8 +187,11 @@ function playlistRows(
     const ids = folder ? playlistsUnder(nodes, node, byId) : [node.id];
     const checked = ids.filter(id => selected.has(id)).length;
     const state: Tick = checked === 0 ? "off" : checked === ids.length ? "on" : "some";
-    const depth = view === "search" ? 0 : node.depth - (view === "itunes" ? 1 : 0);
-    const Icon = folder ? FolderIcon : view !== "itunes" && node.kind === "smartPlaylist" ? SmartListIcon : ListIcon;
+    // Both import columns draw their top level at 0, so a folder's playlists
+    // sit one step in rather than four steps.
+    const indented = view === "itunes" || view === "mixxx";
+    const depth = view === "search" ? 0 : node.depth - (indented ? 1 : 0);
+    const Icon = folder ? FolderIcon : !indented && node.kind === "smartPlaylist" ? SmartListIcon : ListIcon;
     return (
       <div key={node.id} className={styles.row} role="treeitem" aria-expanded={folder ? open : undefined}
         aria-selected={state === "on"} style={{ paddingLeft: `${8 + depth * 18}px` }}>
@@ -247,7 +250,7 @@ export function SyncManager({ windowed = false, onClose, onSynced, onReady, onOp
   // of rekordbox's process lock instead of relying on the main window.
   // Unknown is locked: do not briefly enable SYNC before the first check.
   const [rekordboxOpen, setRekordboxOpen] = useState<boolean | null>(null);
-  const [operation, setOperation] = useState<"sync" | "sync-refresh" | "import" | "eject" | "format" | "itunes" | null>(null);
+  const [operation, setOperation] = useState<"sync" | "sync-refresh" | "import" | "eject" | "format" | "itunes" | "mixxx" | null>(null);
   // The iTunes / Music library shown in the left column, its ticks, and which
   // of its folders are closed. Null until the auto-detect answers, or when no
   // shared Library.xml is found and the DJ has not chosen one.
@@ -261,6 +264,13 @@ export function SyncManager({ windowed = false, onClose, onSynced, onReady, onOp
   const { hideItunes } = usePreferences().usbExport;
   const showItunes = hasItunes && !hideItunes;
   const [itunesLoading, setItunesLoading] = useState(showItunes);
+  // File › Import Mixxx Library…: the Mixxx collection, read the same way and
+  // shown in the same column, so one dialog imports either.
+  const [mixxx, setMixxx] = useState<MixxxLibrary | null>(null);
+  const [mixxxTicked, setMixxxTicked] = useState<ReadonlySet<string>>(new Set());
+  const [mixxxCollapsed, setMixxxCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [mixxxLoading, setMixxxLoading] = useState(false);
+  const [mixxxError, setMixxxError] = useState("");
   const [itunesError, setItunesError] = useState("");
   const [ejectingPath, setEjectingPath] = useState<string | null>(null);
   const [missingPrompt, setMissingPrompt] = useState<{ files: MissingExportFile[]; resolve: (proceed: boolean) => void; resume: RepairSelection | null } | null>(null);
@@ -769,6 +779,76 @@ export function SyncManager({ windowed = false, onClose, onSynced, onReady, onOp
     })();
   }, [itunes, canImportItunes, itunesNodes, itunesTicked, t]);
 
+  // The Mixxx column: the same tree and the same import button as iTunes. The
+  // lists a DJ ticks are imported by id (`mixxx:p:<id>`, `mixxx:c:<id>`), so
+  // two same-named lists in Mixxx land as two separate lists.
+  const mixxxNodes = useMemo<readonly TreeNode[]>(() => mixxx?.tree ?? [], [mixxx]);
+  // A tick on a folder under the playlists imports exactly those, so the
+  // folder's own id goes too: the backend treats it as "what is under it".
+  const mixxxById = useMemo(() => new Map(mixxxNodes.map((n) => [n.id, n] as const)), [mixxxNodes]);
+  const mixxxPlaylists = useMemo(() => mixxxNodes.filter((n) => n.kind === "playlist"), [mixxxNodes]);
+  const mixxxVisible = useMemo(() => visibleNodes(mixxxNodes, mixxxCollapsed), [mixxxNodes, mixxxCollapsed]);
+  const mixxxSelectedCount = mixxxPlaylists.filter((n) => mixxxTicked.has(n.id)).length;
+  // A ticked folder ticks every list under it, so what is ticked *is* the
+  // selection: one playlist ticked imports that playlist and nothing else.
+  // An empty selection means the whole library, as the button then says.
+  const mixxxChosenIds = useMemo(() => [...mixxxTicked], [mixxxTicked]);
+
+  const chooseMixxx = useCallback(() => {
+    setMixxxError("");
+    setMixxxLoading(true);
+    void (async () => {
+      try {
+        const backend = await getBackend();
+        const library = await backend.chooseMixxxLibrary();
+        if (!library) return;
+        setMixxx(library);
+        setMixxxTicked(new Set());
+        setMixxxCollapsed(new Set(library.tree.filter((n) => n.kind === "folder" && n.depth > 1).map((n) => n.id)));
+      } catch (e) {
+        setMixxxError(errorMessage(e));
+      } finally {
+        setMixxxLoading(false);
+      }
+    })();
+  }, []);
+
+  const canImportMixxx = rekordboxOpen === false && mixxx !== null && mixxxChosenIds.length > 0 && !busy;
+  const importMixxx = useCallback(() => {
+    if (!mixxx || !canImportMixxx) return;
+    setOperation("mixxx");
+    setImportFailed(false);
+    setShowStatusDetails(false);
+    setStatus([t("Importing from Mixxx…")]);
+    void (async () => {
+      try {
+        const backend = await getBackend();
+        const summary = await backend.librarySummary();
+        setRekordboxOpen(summary.readOnly);
+        if (summary.readOnly) {
+          setStatus([t("Quit rekordbox to import from Mixxx.")]);
+          return;
+        }
+        const report = await backend.importMixxx(mixxx.path, mixxxChosenIds, () => askToReplaceLists(backend, t));
+        if (report === null) {
+          setStatus([]);
+          return;
+        }
+        setTree(await backend.playlistTree());
+        setMixxxTicked(new Set());
+        const added = report.imported + report.existing;
+        const lines = [`Imported ${report.playlists} playlists from Mixxx (${added} tracks, ${report.imported} new, ${report.cues} cues).`];
+        if (report.skipped.length > 0) lines.push(`Skipped ${report.skipped.length} tracks.`, ...report.skipped);
+        setStatus(lines);
+      } catch (e) {
+        setImportFailed(true);
+        setStatus([errorMessage(e)]);
+      } finally {
+        setOperation(null);
+      }
+    })();
+  }, [mixxx, canImportMixxx, mixxxChosenIds, t]);
+
   const canSync = rekordboxOpen === false && selectedCount > 0 && tickedDevices.size > 0 && !busy && !loadingDevices && !pendingRepair;
 
   /** Formatting needs diskutil, so only macOS offers it. */
@@ -1168,6 +1248,46 @@ export function SyncManager({ windowed = false, onClose, onSynced, onReady, onOp
             aria-busy={operation === "itunes" || undefined}
           >
             {operation === "itunes" ? <><LoaderCircle size={16} className={styles.spinner} aria-hidden="true" /> Importing…</> : <>SYNC <ArrowRight size={16} aria-hidden="true" /></>}
+          </button>
+        </div>
+        </> : null}
+
+        {/* File › Import Mixxx Library… opens the manager on this column: the
+            same tree, the same import button, ticked lists imported by id. */}
+        {mixxx || mixxxLoading || mixxxError ? <>
+        <section className={styles.column} aria-label="Mixxx">
+          <div className={styles.headingRow}>
+            <div>
+              <h2 className={styles.heading}>Mixxx</h2>
+              <p className={styles.columnNote}>
+                {mixxx ? `${mixxxSelectedCount} of ${mixxxPlaylists.length} lists selected` : "No Mixxx library"}
+              </p>
+            </div>
+            <button type="button" className={styles.refresh} disabled={busy || mixxxLoading} onClick={chooseMixxx}>
+              {mixxx ? "Change…" : "Choose…"}
+            </button>
+          </div>
+          <div className={styles.list} role="tree" aria-label="Mixxx playlists">
+            {playlistRows(mixxxVisible, mixxxNodes, mixxxById, mixxxTicked, mixxxCollapsed,
+              setMixxxTicked, setMixxxCollapsed, busy, "mixxx")}
+            {mixxxLoading ? <p className={styles.empty}>Reading Mixxx library…</p>
+              : mixxxError ? <p className={styles.empty} role="alert">{mixxxError}</p>
+              : !mixxx ? <p className={styles.empty}>No Mixxx library was found. Choose its mixxxdb.sqlite.</p>
+              : mixxxNodes.length === 0 ? <p className={styles.empty}>This Mixxx library has no playlists or crates.</p> : null}
+          </div>
+        </section>
+
+        <div className={styles.middleSlim}>
+          <button
+            type="button"
+            className={styles.sync}
+            onClick={importMixxx}
+            disabled={!canImportMixxx}
+            title={rekordboxOpen ? "Quit rekordbox to import from Mixxx." : undefined}
+            aria-label="Import selected Mixxx lists"
+            aria-busy={operation === "mixxx" || undefined}
+          >
+            {operation === "mixxx" ? <><LoaderCircle size={16} className={styles.spinner} aria-hidden="true" /> Importing…</> : <>SYNC <ArrowRight size={16} aria-hidden="true" /></>}
           </button>
         </div>
         </> : null}

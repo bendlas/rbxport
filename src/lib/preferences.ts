@@ -246,6 +246,12 @@ export interface AnalysisPreferences {
   auto: boolean;
   /** Add a memory cue on the first beat; also the Analysis Setting default. */
   firstBeatCue: boolean;
+  /**
+   * Analysis Setting › "Keep the beat grid": rebuild a track's waveform
+   * around the grid it already has instead of retiming it. For tracks
+   * imported from Mixxx or rekordbox xml, whose grid is the DJ's own.
+   */
+  keepGrid: boolean;
   /** The tempo range automatic analysis searches; also the Analysis Setting default. */
   bpmRange: BpmRange;
   /**
@@ -360,6 +366,14 @@ export interface AdvancedPreferences {
   myTagComments: boolean;
   /** Library Protection: refuse every edit, whatever rekordbox is doing. */
   protectLibrary: boolean;
+  /**
+   * Mixxx integration: File › Import Mixxx Library…, which reads Mixxx's
+   * `mixxxdb.sqlite` and imports its playlists, crates, beat grids, cues,
+   * keys, ratings and colours. RBXport's own, not rekordbox's — it is off by
+   * default so that installing rbxport changes nothing until it is asked to,
+   * and so a preference saved before it existed has it off.
+   */
+  mixxxIntegration: boolean;
   /**
    * Browse › "Write metadata edits to the audio file's tags" (#1238): an
    * edited title, artist, album, year, track or disc number, original artist,
@@ -494,6 +508,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     concurrentTracks: SLOTS,
     auto: false,
     firstBeatCue: false,
+    keepGrid: false,
     bpmRange: "70-180",
     writeKeyTag: false,
     detectKey: true,
@@ -524,6 +539,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     relocateUserFolders: false,
     myTagComments: false,
     protectLibrary: true,
+    mixxxIntegration: false,
     writeMetadataTags: false,
     doubleClickToEdit: false,
     duplicateTracks: "ask",
@@ -715,6 +731,9 @@ export function sanitisePreferences(value: unknown): Preferences {
       concurrentTracks: oneOfNumber(analysis.concurrentTracks, ANALYSIS_SLOTS, SLOTS),
       auto: bool(analysis.auto, d.analysis.auto),
       firstBeatCue: bool(analysis.firstBeatCue, d.analysis.firstBeatCue),
+      // Never inherited: a preference stored before the switch existed asks
+      // for rekordbox's own behaviour, which retimes.
+      keepGrid: bool(analysis.keepGrid, false),
       bpmRange: oneOf(analysis.bpmRange, BPM_RANGES, d.analysis.bpmRange),
       writeKeyTag: bool(analysis.writeKeyTag, d.analysis.writeKeyTag),
       detectKey: bool(analysis.detectKey, d.analysis.detectKey),
@@ -759,6 +778,8 @@ export function sanitisePreferences(value: unknown): Preferences {
       protectLibrary: bool(advanced.protectLibrary, hasStoredSection ? false : d.advanced.protectLibrary),
       // Never inherited: anything but a stored `true` is off (#1238).
       writeMetadataTags: bool(advanced.writeMetadataTags, false),
+      // Likewise: a preference stored before Mixxx import existed is off.
+      mixxxIntegration: bool(advanced.mixxxIntegration, false),
       doubleClickToEdit: bool(advanced.doubleClickToEdit, d.advanced.doubleClickToEdit),
       myTagComments: bool(advanced.myTagComments, d.advanced.myTagComments),
       duplicateTracks: oneOf(advanced.duplicateTracks, DUPLICATE_TRACKS, d.advanced.duplicateTracks),

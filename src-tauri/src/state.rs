@@ -67,6 +67,11 @@ pub struct AppState {
     /// rekordbox's `HotCueColorType` numbers it (1 CDJ to 4 COLORFUL); 0
     /// until then, when rekordbox's own setting stands in for it.
     hot_cue_colour: std::sync::atomic::AtomicU8,
+    /// The Mixxx library last opened here. The Sync Manager runs in a window
+    /// of its own with no way to be handed a path, and a DJ who chose a
+    /// `mixxxdb.sqlite` should see that one there rather than the default it
+    /// did not choose, so the path is remembered for the life of the app.
+    mixxx_library: parking_lot::Mutex<Option<std::path::PathBuf>>,
 }
 
 /// What rekordbox 7.2.19 colours green in its track list, held for the life
@@ -366,6 +371,7 @@ impl AppState {
             drawing: parking_lot::Mutex::new(HashMap::new()),
             played: PlayedMarks::default(),
             hot_cue_colour: std::sync::atomic::AtomicU8::new(0),
+            mixxx_library: parking_lot::Mutex::new(None),
         }
     }
 
@@ -387,6 +393,16 @@ impl AppState {
         rbl_anlz::cues::HotCueColourType::from_setting(i64::from(self.hot_cue_colour.load(std::sync::atomic::Ordering::Relaxed)))
             .or_else(crate::browse_settings::rekordbox_hot_cue_colour)
             .unwrap_or_default()
+    }
+
+    /// Remembers the Mixxx library a window opened, so the next one opens it.
+    pub(crate) fn remember_mixxx_library(&self, path: impl Into<std::path::PathBuf>) {
+        *self.mixxx_library.lock() = Some(path.into());
+    }
+
+    /// The Mixxx library opened last, whether or not the file is still there.
+    pub(crate) fn mixxx_library(&self) -> Option<std::path::PathBuf> {
+        self.mixxx_library.lock().clone()
     }
 
     /// The colouring marks a LINK session copies its played marks into.

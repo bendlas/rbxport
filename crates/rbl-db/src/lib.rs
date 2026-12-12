@@ -19,6 +19,7 @@ pub mod export_info;
 pub mod file_id;
 pub mod fixture;
 pub mod import;
+pub mod importer;
 pub mod itunes;
 pub mod key;
 pub mod key_tag;

@@ -3432,6 +3432,9 @@ export function createMockBackend(options: MockOptions = {}): Backend {
         setTimeout(
           () => {
             drawn.delete(trackId);
+            // "Keep the beat grid": the times a grid already has survive the
+            // pass; a track without one is analysed as usual.
+            const kept = settings?.keepGrid === true && settings.bpmGrid !== false && (gridOf(trackId)?.beats.length ?? 0) > 0;
             if (settings?.bpmGrid !== false) {
               row.analysed = 1;
               row.bpmX100 ||= 12_800;
@@ -3454,6 +3457,7 @@ export function createMockBackend(options: MockOptions = {}): Backend {
             beats: Math.round((row.durationSec * (row.bpmX100 || 12_800)) / 6000),
             peak: 0.9,
             durationSec: row.durationSec,
+            keptGrid: kept,
             elapsedMs: ANALYSIS_MS,
             analysisPath: `/PIONEER/USBANLZ/P${String(index % 1000).padStart(3, "0")}/${index.toString(16).toUpperCase().padStart(8, "0")}/ANLZ0000.DAT`,
             });
@@ -3636,6 +3640,20 @@ export function createMockBackend(options: MockOptions = {}): Backend {
     exportLoopWav: () => wait(null),
     importItunes: () => wait(null),
     itunesDefaultLibrary: () => wait({ path: "/Users/dj/Music/Music/Library.xml", tree: MOCK_ITUNES_TREE }),
+    mixxxDefaultLibrary: () => wait("/home/dj/.local/share/mixxx/mixxxdb.sqlite"),
+    chooseMixxxLibrary: () => wait(null),
+    mixxxLibraryAt: (path) => wait({
+      path,
+      schemaVersion: 39,
+      tracks: 3,
+      tree: [
+        { id: "mixxx:folder:playlists", name: "Mixxx", kind: "folder", depth: 1 },
+        { id: "mixxx:p:1", name: "Set", kind: "playlist", depth: 2 },
+        { id: "mixxx:folder:crates", name: "Mixxx Crates", kind: "folder", depth: 1 },
+        { id: "mixxx:c:1", name: "DnB", kind: "playlist", depth: 2 },
+      ],
+    }),
+    importMixxx: (_path, ids) => wait({ imported: ids.length, existing: 0, skipped: [], playlists: ids.length, cues: 0, tracks: [] }),
     chooseItunesLibrary: () => wait(null),
     itunesLibraryAt: (path) => wait({ path, tree: MOCK_ITUNES_TREE }),
     importItunesSelected: (_path, ids) => wait({ imported: ids.length, existing: 0, skipped: [], playlists: ids.length, cues: 0, tracks: [] }),

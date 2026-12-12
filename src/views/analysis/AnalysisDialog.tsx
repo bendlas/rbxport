@@ -41,7 +41,7 @@ export function AnalysisDialog({ count, auto = false, initialMode, initialBpmRan
   // from what it was last confirmed with. The first-beat cue is always the
   // Preferences switch as it stands now (#343).
   const [settings, setSettings] = useState<AnalysisChoice>(() => ({
-    mode: initialMode, bpmGrid: true, key: true, highPrecision: true,
+    mode: initialMode, bpmGrid: true, key: true, highPrecision: true, keepGrid: false,
     ...(auto ? {} : lastAnalysisChoice()),
     ...(initialKey ? {} : { key: false }),
     ...bpmRangeLimits(initialBpmRange),
@@ -109,6 +109,14 @@ export function AnalysisDialog({ count, auto = false, initialMode, initialBpmRan
               {settings.mode === "rbxport"
                 ? t("Allows tempo changes and builds a variable beat grid. Intended for electronic music.")
                 : t("Analyses the track as one steady BPM with a single, constant beat grid.")}
+            </p>
+            <label className={styles.check}>
+              <input type="checkbox" checked={settings.keepGrid === true}
+                onChange={event => update({ keepGrid: event.target.checked })} />
+              {t("Keep the beat grid")}
+            </label>
+            <p className={styles.modeBlurb}>
+              {t("Rebuilds the waveform around the grid the track already has, down to the millisecond, instead of retiming it. A track with no grid is analysed as usual.")}
             </p>
             <label className={styles.field}>
               <span>{t("BPM Range")}</span>

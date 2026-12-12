@@ -2731,6 +2731,28 @@ function AppBody() {
     });
   }, [t, analysisPrefs.auto, analysis, refreshPlaylistTree]);
 
+  // File > Import Mixxx Library: the Sync Manager opens on its Mixxx column,
+  // which reads the library and imports the ticked lists with their grids and
+  // cues. A library chosen here is remembered by the backend, so the manager
+  // window — which cannot be handed one — opens the same library; with none of
+  // Mixxx's own on this machine the choice is made here, before it opens.
+  const importMixxxFromMenu = useCallback(async () => {
+    report("Opening the Mixxx library…");
+    try {
+      const backend = await getBackend();
+      const known = await backend.mixxxDefaultLibrary();
+      if (!known && !(await backend.chooseMixxxLibrary())) {
+        setNote(null);
+        return;
+      }
+      const opened = await backend.openSyncWindow().catch(() => false);
+      if (!opened) setSyncOpen(true);
+      setNote(null);
+    } catch (e) {
+      refuse(e instanceof Error ? e.message : "That Mixxx library could not be read.");
+    }
+  }, [report, refuse]);
+
   const exportXmlFromMenu = useCallback(async () => {
     report("Choosing where to write the XML…");
     try {
@@ -2793,6 +2815,18 @@ function AppBody() {
       void importXmlFromMenu("itunes");
       return;
     }
+    if (outcome.action === "import-mixxx") {
+      // The Sync Manager's Mixxx column: it reads the library, shows the
+      // lists and imports the ticked ones through the same shared importer.
+      // Off by default (Preferences › Advanced › Mixxx), and the refusal
+      // says where the switch is rather than the item silently doing nothing.
+      if (!advancedPrefs.mixxxIntegration) {
+        refuse("Importing from Mixxx is off. Turn on Preferences › Advanced › Mixxx › Import from a Mixxx library.");
+        return;
+      }
+      void importMixxxFromMenu();
+      return;
+    }
     if (outcome.action === "export-xml") {
       void exportXmlFromMenu();
       return;
@@ -2842,7 +2876,8 @@ function AppBody() {
     }
     openPreferences("view");
   }, [
-    readOnly, advancedPrefs.protectLibrary, importFromMenu, importFolderFromMenu, importXmlFromMenu, exportXmlFromMenu, refuse,
+    readOnly, advancedPrefs.protectLibrary, advancedPrefs.mixxxIntegration, importFromMenu, importFolderFromMenu,
+    importXmlFromMenu, importMixxxFromMenu, exportXmlFromMenu, refuse,
     openPreferences, checkForUpdates, prefs, viewPrefs.tempoSlider, openReport,
     editHistory, runLibraryHistory, missingFilesOpen, showMissingFiles, analysisDialogOpen, changeLayout,
   ]);

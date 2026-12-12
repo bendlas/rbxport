@@ -5211,7 +5211,7 @@ pub async fn import_itunes_selected<R: tauri::Runtime>(
 /// The Edit menu's name for an XML or iTunes import's Replace existing:
 /// "Undo Replace Playlist Contents". It names only what Undo reverses, the
 /// replaced playlists' members, not the tracks the import added.
-const REPLACE_PLAYLIST_CONTENTS: &str = "Replace Playlist Contents";
+pub(crate) const REPLACE_PLAYLIST_CONTENTS: &str = "Replace Playlist Contents";
 
 /// Reads a collection file with `parse` and imports what it holds.
 ///

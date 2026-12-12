@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use rbl_core::xml::unescape;
 
-use crate::xml::{file_path, stars_of_hundred, XmlLibrary, XmlNode, XmlTrack};
+use crate::xml::{file_path, stars_of_hundred, Track, XmlLibrary, XmlNode};
 
 /// The files Music.app and iTunes write their shared library XML to, under the
 /// user's music folder, the newer layout first. Music.app writes
@@ -87,18 +87,24 @@ pub fn parse(text: &str) -> Option<XmlLibrary> {
 
     let mut library = XmlLibrary::default();
     for (id, track) in track_entries {
-        let title = track.text("Name");
-        let artist = track.text("Artist");
         let location = track.text("Location");
-        let rating = track.text("Rating").parse::<u32>().unwrap_or(0);
-        library.tracks.push(XmlTrack {
+        library.tracks.push(Track {
             id: id.clone(),
-            title,
-            artist,
+            title: track.text("Name"),
+            artist: track.text("Artist"),
+            album: track.text("Album"),
+            genre: track.text("Genre"),
+            year: track.text("Year").trim().parse::<u16>().ok().filter(|year| *year > 0),
+            track_number: track.text("Track Number").trim().parse::<u16>().ok().filter(|no| *no > 0),
+            track_count: track.text("Track Count").trim().parse::<u16>().ok().filter(|no| *no > 0),
+            composer: track.text("Composer"),
+            key: track.text("Key"),
+            colour: None,
             path: if location.is_empty() { None } else { file_path(&location) },
-            rating: stars_of_hundred(rating),
+            rating: stars_of_hundred(track.text("Rating").parse::<u32>().unwrap_or(0)),
             comment: track.text("Comments"),
             cues: Vec::new(),
+            grid: None,
         });
     }
 

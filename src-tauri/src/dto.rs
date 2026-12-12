@@ -636,6 +636,22 @@ pub struct ItunesLibraryDto {
     pub tree: Vec<TreeNodeDto>,
 }
 
+/// A Mixxx library read for File › Import Mixxx Library…: where its database
+/// is, and its playlists and crates to tick from. Nothing is imported yet.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixxxLibraryDto {
+    /// The database, to pass back with the chosen lists.
+    pub path: String,
+    /// The `mixxx.schema.version` the file reports.
+    pub schema_version: i64,
+    /// The two folders, the playlists and the crates, flattened with a 1-based
+    /// depth; ids `mixxx:p:<id>`, `mixxx:c:<id>` and `mixxx:folder:<kind>`.
+    pub tree: Vec<TreeNodeDto>,
+    /// How many tracks the collection holds.
+    pub tracks: u32,
+}
+
 /// One explicit library backup, for Preferences › Backups.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -14,6 +14,7 @@ export type MenuAction =
   | "import-folder"
   | "import-xml"
   | "import-itunes"
+  | "import-mixxx"
   | "export-xml"
   | "missing"
   | "duplicates"
@@ -43,6 +44,9 @@ const COMMANDS: Record<string, MenuCommand> = {
   "import-folder": { action: "import-folder", writes: true },
   "import-xml": { action: "import-xml", writes: true },
   "import-itunes": { action: "import-itunes", writes: true },
+  // Reading a Mixxx library is a read; the import writes, and is refused
+  // while the library is read-only like every other import.
+  "import-mixxx": { action: "import-mixxx", writes: true },
   "export-xml": { action: "export-xml", writes: false },
   // Listing missing files reads; the manager's own buttons are what write,
   // and they are greyed while the library is read-only.
