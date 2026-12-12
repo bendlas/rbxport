@@ -99,6 +99,39 @@ correction matters and is not assumed.
 `[UNKNOWN]` Whether Mixxx's `FFmpeg` path trims AAC priming the way rbxport's
 declared timeline does.
 
+### How the measurement would be made
+
+Not done — no number above has been read out of Mixxx. The apparatus does
+exist: Mixxx 2.5 from the store runs headless on a virtual display
+
+```
+Xvfb :99 -screen 0 1280x800x24 &
+DISPLAY=:99 mixxx --settings-path /tmp/mx --log-level info
+```
+
+and a fresh `--settings-path` builds its own empty library, upgrading the
+schema from 0 to 39 in one run `[OBS]`. What it will not do without a person
+at the screen is scan a folder or analyse a track: the library path is set in
+its preferences, and a row inserted behind its back is not picked up. So the
+measurement is a manual one, in a scratch profile:
+
+1. Put a WAV in the scratch profile's music folder and a silent-looking click
+   every 500 ms, starting at frame 0 — 120 BPM exactly, at a known 44.1 kHz.
+2. Start Mixxx on that profile, add the file, let it analyse, then place a hot
+   cue on the first click and on the click at 4.000 s by eye on the waveform.
+3. Read `cues.position`: the difference between the cue's own sample position
+   and `frames × 2`, at the known click positions, is the decoder's own lead.
+   WAV should be zero. Repeat with the same audio as FLAC, AIFF, `.m4a` and as
+   MP3 encoded four ways (the timing-shift cases A–D), which is where the table
+   above stops being a citation.
+4. Record the numbers here, keyed by (platform, decoder, format, case), and put
+   them in `rbl_mixxx::offset` — `Offset::detection_order` is the one place that
+   returns them.
+
+The same fixture then makes a good round-trip check: import it into rbxport,
+export to a stick, open that stick in Mixxx, and see whether the cues land
+where the clicks are.
+
 ## Beat grids
 
 `library.beats` is a protobuf blob and `beats_version` says which message:
