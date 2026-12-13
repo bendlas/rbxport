@@ -70,7 +70,7 @@ fn cues_and_grids_land_on_milliseconds_off_mixxx_s_own_units() {
     let saved_loop = cues.iter().find(|cue| cue.kind == rbl_mixxx::CueType::Loop).unwrap();
     assert_eq!((saved_loop.position_ms, saved_loop.length_ms), (30_000, Some(4000)));
 
-    let collection = rbl_mixxx::collection(&library, &[], &[]).unwrap();
+    let collection = rbl_mixxx::collection(&library, None, None).unwrap();
     let imported = &collection.tracks[0];
     let grid = imported.grid.as_ref().unwrap();
     assert_eq!(grid.anchor_ms, 500);
@@ -112,7 +112,7 @@ fn the_tree_holds_playlists_and_crates_under_their_own_folders() {
     let playlists = library.playlists().unwrap();
     assert_eq!(playlists.iter().map(|list| list.name.as_str()).collect::<Vec<_>>(), ["Set"]);
 
-    let collection = rbl_mixxx::collection(&library, &[], &[]).unwrap();
+    let collection = rbl_mixxx::collection(&library, None, None).unwrap();
     let names: Vec<&str> = collection.nodes.iter().map(|node| node.name.as_str()).collect();
     assert_eq!(names, [rbl_mixxx::PLAYLISTS_FOLDER, "Set", rbl_mixxx::CRATES_FOLDER, "Crate"]);
     assert!(collection.nodes[0].folder);
@@ -134,7 +134,7 @@ fn choosing_one_playlist_imports_only_what_it_names() {
     let in_set = fixture.add_playlist("Set", 1, 0, &[first]);
     fixture.add_playlist("Other", 2, 0, &[second]);
     let library = Library::open(&fixture.db).unwrap();
-    let collection = rbl_mixxx::collection(&library, &[in_set], &[]).unwrap();
+    let collection = rbl_mixxx::collection(&library, Some(&[in_set]), Some(&[])).unwrap();
     assert_eq!(collection.tracks.len(), 1);
     assert_eq!(collection.tracks[0].source_id, first.to_string());
     assert!(collection.nodes.iter().all(|node| node.name != "Other"));
@@ -152,7 +152,7 @@ fn a_track_s_rating_colour_and_key_come_through_in_rekordbox_s_terms() {
         )
         .unwrap();
     let library = Library::open(&fixture.db).unwrap();
-    let collection = rbl_mixxx::collection(&library, &[], &[]).unwrap();
+    let collection = rbl_mixxx::collection(&library, None, None).unwrap();
     let imported = &collection.tracks[0];
     assert_eq!(imported.rating, Some(4));
     // 0xFF0000 is red: rekordbox's Red is ColorID 2.

@@ -116,26 +116,59 @@ pub async fn mixxx_library_at(state: State<'_, Arc<AppState>>, path: String) -> 
     .await
 }
 
-/// The lists whose ids a caller ticked, split into playlists and crates.
-fn chosen(ids: &[String]) -> (Vec<i64>, Vec<i64>) {
+/// The ids [`mixxx_library_at`] gives the folder over the playlists.
+const FOLDER_PLAYLISTS: &str = "mixxx:folder:playlists";
+/// The same for the folder over the crates.
+const FOLDER_CRATES: &str = "mixxx:folder:crates";
+
+/// The lists whose ids a caller ticked, split by family: `None` for a family
+/// is every list of that kind, `Some` is exactly those ids and no others.
+///
+/// The two are kept apart because they were once one case (an empty list meant
+/// "everything"), which made a single ticked playlist bring the whole crate
+/// list along. A ticked folder is the other way of saying "all of these": the
+/// folder over the playlists is the playlists, not the crates.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Chosen {
+    playlists: Option<Vec<i64>>,
+    crates: Option<Vec<i64>>,
+}
+
+fn chosen(ids: &[String]) -> Chosen {
+    if ids.is_empty() {
+        // Nothing ticked: the whole library, as the column promises.
+        return Chosen::default();
+    }
+    // A family that no tick mentions is empty, not everything: it is the only
+    // way a tick means "and nothing else".
     let mut playlists = Vec::new();
     let mut crates = Vec::new();
+    let (mut all_playlists, mut all_crates) = (false, false);
     for id in ids {
-        if let Some(id) = id.strip_prefix("mixxx:p:").and_then(|id| id.parse().ok()) {
-            playlists.push(id);
-        } else if let Some(id) = id.strip_prefix("mixxx:c:").and_then(|id| id.parse().ok()) {
-            crates.push(id);
+        match id.as_str() {
+            FOLDER_PLAYLISTS => all_playlists = true,
+            FOLDER_CRATES => all_crates = true,
+            _ => {
+                if let Some(id) = id.strip_prefix("mixxx:p:").and_then(|id| id.parse().ok()) {
+                    playlists.push(id);
+                } else if let Some(id) = id.strip_prefix("mixxx:c:").and_then(|id| id.parse().ok()) {
+                    crates.push(id);
+                }
+            }
         }
     }
-    (playlists, crates)
+    Chosen {
+        playlists: if all_playlists { None } else { Some(playlists) },
+        crates: if all_crates { None } else { Some(crates) },
+    }
 }
 
 /// Imports the ticked Mixxx playlists and crates — `mixxx:p:<id>` and
 /// `mixxx:c:<id>` ids from [`mixxx_library_at`]'s tree — with their tracks,
 /// beat grids, cues, keys, ratings and colours.
 ///
-/// Ticking only the two folders imports everything: the folders are the
-/// "whole library" shortcuts, and an empty selection means the same.
+/// A ticked folder imports every list of its own kind, and an empty selection
+/// imports the whole library, tracks in no list included.
 #[tauri::command]
 pub async fn import_mixxx<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -144,13 +177,14 @@ pub async fn import_mixxx<R: tauri::Runtime>(
     ids: Vec<String>,
     replace: Option<bool>,
 ) -> AppResult<XmlImportReportDto> {
-    let (playlists, crates) = chosen(&ids);
+    let Chosen { playlists, crates } = chosen(&ids);
     let (state_for_reload, writing) = (Arc::clone(&state), Arc::clone(&state));
     let progress_app = app.clone();
     let path_for_progress = path.clone();
     let (report, changed_playlists) = blocking("import_mixxx", move || {
         let mixxx = MixxxLibrary::open(&path).map_err(|error| mixxx_error(&error))?;
-        let collection = rbl_mixxx::collection(&mixxx, &playlists, &crates).map_err(|error| mixxx_error(&error))?;
+        let collection = rbl_mixxx::collection(&mixxx, playlists.as_deref(), crates.as_deref())
+            .map_err(|error| mixxx_error(&error))?;
         if collection.is_empty() {
             return Err(AppError::new(ErrorKind::Malformed, "That Mixxx library holds nothing to import."));
         }
@@ -235,10 +269,11 @@ pub async fn import_mixxx<R: tauri::Runtime>(
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used, reason = "a test that cannot make a temp dir has nothing to say")]
 mod tests {
     use std::path::PathBuf;
 
-    use super::preferred_library;
+    use super::{chosen, Chosen, preferred_library};
 
     /// A library the DJ chose comes first, even where Mixxx's own is also
     /// there, because the choice is the more recent answer.
@@ -275,5 +310,58 @@ mod tests {
     fn no_library_anywhere_is_none() {
         let dir = tempfile::tempdir().expect("temp dir");
         assert_eq!(preferred_library(None, [PathBuf::from(dir.path().join("none"))]), None);
+    }
+
+    fn ids(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    /// One ticked playlist is that playlist. The crates are not the default
+    /// for "playlists were chosen": that pairing imported the whole crate list
+    /// along with a single list, which is how this was found.
+    #[test]
+    fn one_ticked_playlist_is_only_that_playlist() {
+        assert_eq!(
+            chosen(&ids(&["mixxx:p:5"])),
+            Chosen { playlists: Some(vec![5]), crates: Some(Vec::new()) },
+        );
+    }
+
+    /// A ticked crate leaves the playlists empty, not "all of them".
+    #[test]
+    fn one_ticked_crate_is_only_that_crate() {
+        assert_eq!(
+            chosen(&ids(&["mixxx:c:7"])),
+            Chosen { playlists: Some(Vec::new()), crates: Some(vec![7]) },
+        );
+    }
+
+    /// Nothing ticked is the whole library, the one case that means "all".
+    #[test]
+    fn nothing_ticked_is_everything() {
+        assert_eq!(chosen(&[]), Chosen { playlists: None, crates: None });
+    }
+
+    /// A ticked folder is all of its own family and no other.
+    #[test]
+    fn a_ticked_folder_is_its_own_family() {
+        assert_eq!(
+            chosen(&ids(&["mixxx:folder:playlists"])),
+            Chosen { playlists: None, crates: Some(Vec::new()) },
+        );
+        assert_eq!(
+            chosen(&ids(&["mixxx:folder:crates", "mixxx:p:3"])),
+            Chosen { playlists: Some(vec![3]), crates: None },
+        );
+    }
+
+    /// Anything that is not one of Mixxx's own ids selects nothing rather than
+    /// falling back to the whole library.
+    #[test]
+    fn an_id_that_names_no_list_selects_nothing() {
+        assert_eq!(
+            chosen(&ids(&["playlist:1", "mixxx:p:oops"])),
+            Chosen { playlists: Some(Vec::new()), crates: Some(Vec::new()) },
+        );
     }
 }

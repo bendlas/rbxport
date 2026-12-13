@@ -33,8 +33,8 @@ fn rbxport_library() -> (LibraryLocation, tempfile::TempDir, Writer) {
 fn import(
     library: &rbl_mixxx::Library,
     writer: &mut Writer,
-    playlists: &[i64],
-    crates: &[i64],
+    playlists: Option<&[i64]>,
+    crates: Option<&[i64]>,
 ) -> rbl_db::importer::ImportReport {
     let collection = rbl_mixxx::collection(library, playlists, crates).unwrap();
     let share = writer.library().location().share_root.clone();
@@ -63,7 +63,7 @@ fn a_mixxx_playlist_lands_with_its_grid_cues_and_tags() {
     let library = rbl_mixxx::Library::open(&mixxx.db).unwrap();
     let (location, _root, mut writer) = rbxport_library();
     let share = writer.library().location().share_root.clone();
-    let report = import(&library, &mut writer, &[], &[]);
+    let report = import(&library, &mut writer, None, None);
     assert_eq!(report.imported, 2);
     assert_eq!(report.grids, 1);
     assert_eq!(report.cues, 3);
@@ -146,7 +146,7 @@ fn one_import_is_one_step_of_history() {
 
     let library = rbl_mixxx::Library::open(&mixxx.db).unwrap();
     let (location, _root, mut writer) = rbxport_library();
-    let report = import(&library, &mut writer, &[], &[]);
+    let report = import(&library, &mut writer, None, None);
     // What the undo entry needs is what the import replaced, which is
     // nothing on a first import: the tracks and lists it added are the
     // import, and Undo reverses replacements only (see `library-undo`).
@@ -166,9 +166,9 @@ fn importing_the_same_mixxx_library_twice_doubles_nothing() {
 
     let library = rbl_mixxx::Library::open(&mixxx.db).unwrap();
     let (location, _root, mut writer) = rbxport_library();
-    let once = import(&library, &mut writer, &[], &[]);
+    let once = import(&library, &mut writer, None, None);
     assert_eq!(once.imported, 1);
-    let twice = import(&library, &mut writer, &[], &[]);
+    let twice = import(&library, &mut writer, None, None);
     assert_eq!((twice.imported, twice.existing), (0, 1));
     assert_eq!(twice.grids, 0, "a grid already in the library is not retimed");
     drop(writer);
@@ -195,13 +195,13 @@ fn a_track_named_by_a_list_that_was_already_in_the_library_still_lands_in_the_li
 
     let library = rbl_mixxx::Library::open(&mixxx.db).unwrap();
     let (location, _root, mut writer) = rbxport_library();
-    let report = import(&library, &mut writer, &[], &[]);
+    let report = import(&library, &mut writer, None, None);
     assert_eq!(report.imported, 2);
     // Drop both from every list, then import again: they are "existing" now,
     // and the lists must still name them.
     drop(writer);
     let mut writer = Writer::open(location.clone(), tempfile::tempdir().unwrap().path()).unwrap();
-    let again = import(&library, &mut writer, &[], &[]);
+    let again = import(&library, &mut writer, None, None);
     assert_eq!((again.imported, again.existing), (0, 2));
     drop(writer);
 
@@ -215,4 +215,49 @@ fn a_track_named_by_a_list_that_was_already_in_the_library_still_lands_in_the_li
         )
         .unwrap();
     assert_eq!(members, 2);
+}
+
+/// One ticked playlist imports that playlist, not the crates the DJ never
+/// looked at: the two families are chosen separately.
+#[test]
+fn one_ticked_playlist_does_not_bring_the_crates_with_it() {
+    let mixxx = Fixture::new();
+    let warm = mixxx.add_track("Warm Up Track", "Artist One");
+    let crate_only = mixxx.add_track("Crate Track", "Artist Two");
+    mixxx.add_playlist("Warm Up", 1, 0, &[warm]);
+    mixxx.add_playlist("Main Set", 2, 0, &[warm]);
+    mixxx.add_crate("Favourites", &[crate_only]);
+
+    let library = rbl_mixxx::Library::open(&mixxx.db).unwrap();
+    let (location, _root, mut writer) = rbxport_library();
+    let playlist = library.playlists().unwrap()[0].id;
+    let report = import(&library, &mut writer, Some(&[playlist]), Some(&[]));
+    assert_eq!(report.imported, 1, "the playlist's track only");
+    assert_eq!(report.playlists, 2, "the Mixxx folder and Warm Up");
+    drop(writer);
+
+    let db = rbl_db::Library::open(location, rbl_db::OpenMode::ReadOnly).unwrap();
+    let lists: Vec<String> = db
+        .connection()
+        .prepare("SELECT Name FROM djmdPlaylist ORDER BY Name")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    // The library makes a "CUE Analysis Playlist" of its own; what matters is
+    // that the crates folder and the unticked Main Set are not there.
+    assert!(lists.contains(&"Warm Up".to_owned()), "{lists:?}");
+    assert!(lists.contains(&"Mixxx".to_owned()), "{lists:?}");
+    assert!(!lists.contains(&"Main Set".to_owned()), "{lists:?}");
+    assert!(!lists.contains(&"Mixxx Crates".to_owned()), "{lists:?}");
+    let titles: Vec<String> = db
+        .connection()
+        .prepare("SELECT Title FROM djmdContent ORDER BY Title")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(titles, ["Warm Up Track"]);
 }

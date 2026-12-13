@@ -69,13 +69,26 @@ pub const CRATES_FOLDER: &str = "Mixxx Crates";
 /// artist and title, which is the sort Mixxx's crate view uses by default
 /// `[OBS: `mixxx.db.model.crate.ColumnsSorting` in the reference library's
 /// settings]`.
-pub fn collection(library: &Library, playlists: &[i64], crates: &[i64]) -> Result<Collection, MixxxError> {
+pub fn collection(
+    library: &Library,
+    playlists: Option<&[i64]>,
+    crates: Option<&[i64]>,
+) -> Result<Collection, MixxxError> {
     let all_playlists = library.playlists()?;
     let all_crates = library.crates()?;
-    let wanted_playlists: Vec<&PlaylistRow> =
-        all_playlists.iter().filter(|list| playlists.is_empty() || playlists.contains(&list.id)).collect();
-    let wanted_crates: Vec<&PlaylistRow> =
-        all_crates.iter().filter(|list| crates.is_empty() || crates.contains(&list.id)).collect();
+    // `None` is "every list of this kind", a list of ids is exactly those and
+    // nothing else: a DJ who ticks one playlist does not want the crates they
+    // never looked at as well. Telling the two apart is why this is an
+    // `Option` rather than an empty slice — the two were one case once and a
+    // single ticked playlist brought the whole crate list with it.
+    let wanted_playlists: Vec<&PlaylistRow> = match playlists {
+        None => all_playlists.iter().collect(),
+        Some(ids) => all_playlists.iter().filter(|list| ids.contains(&list.id)).collect(),
+    };
+    let wanted_crates: Vec<&PlaylistRow> = match crates {
+        None => all_crates.iter().collect(),
+        Some(ids) => all_crates.iter().filter(|list| ids.contains(&list.id)).collect(),
+    };
 
     let mut collection = Collection::default();
     // `(id, is a playlist)` for each list that becomes a node, and where its
@@ -130,7 +143,7 @@ pub fn collection(library: &Library, playlists: &[i64], crates: &[i64]) -> Resul
         }
         memberships.push((*node, members));
     }
-    if playlists.is_empty() && crates.is_empty() {
+    if playlists.is_none() && crates.is_none() {
         // Everything, including tracks in the collection but in no list: an
         // import of "the Mixxx library" means the whole collection.
         for id in library.track_ids()? {

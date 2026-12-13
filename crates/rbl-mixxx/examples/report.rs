@@ -51,7 +51,7 @@ fn main() -> Result<(), String> {
         println!("  crate    {:<40} {:>5} tracks", list.name, members.len());
     }
 
-    let collection = rbl_mixxx::collection(&library, &[], &[]).map_err(|e| e.to_string())?;
+    let collection = rbl_mixxx::collection(&library, None, None).map_err(|e| e.to_string())?;
     let missing = collection
         .tracks
         .iter()

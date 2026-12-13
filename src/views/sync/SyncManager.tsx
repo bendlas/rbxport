@@ -695,22 +695,10 @@ export function SyncManager({ windowed = false, onClose, onSynced, onReady, onOp
   const mixxxPlaylists = useMemo(() => mixxxNodes.filter((n) => n.kind === "playlist"), [mixxxNodes]);
   const mixxxVisible = useMemo(() => visibleNodes(mixxxNodes, mixxxCollapsed), [mixxxNodes, mixxxCollapsed]);
   const mixxxSelectedCount = mixxxPlaylists.filter((n) => mixxxTicked.has(n.id)).length;
-  // A ticked folder ticks what is under it: the folder over the playlists
-  // means "the whole Mixxx collection".
-  const mixxxChosenIds = useMemo(() => {
-    const ids: string[] = [];
-    for (const node of mixxxNodes) {
-      if (node.kind !== "folder" && !mixxxTicked.has(node.id)) continue;
-      if (node.kind === "folder" && !mixxxTicked.has(node.id)) {
-        // A folder is only "chosen" through its playlists: without one
-        // ticked under it there is nothing to import for it.
-        const under = mixxxNodes.filter((child) => child.depth === node.depth + 1 && child.kind === "playlist");
-        if (!under.some((child) => mixxxTicked.has(child.id))) continue;
-      }
-      ids.push(node.id);
-    }
-    return ids;
-  }, [mixxxNodes, mixxxTicked]);
+  // A ticked folder ticks every list under it, so what is ticked *is* the
+  // selection: one playlist ticked imports that playlist and nothing else.
+  // An empty selection means the whole library, as the button then says.
+  const mixxxChosenIds = useMemo(() => [...mixxxTicked], [mixxxTicked]);
 
   // With the preference on, the column is there to be found: Mixxx's own
   // library is read as soon as the manager opens, and a library chosen by hand
