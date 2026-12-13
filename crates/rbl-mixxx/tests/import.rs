@@ -261,3 +261,36 @@ fn one_ticked_playlist_does_not_bring_the_crates_with_it() {
         .unwrap();
     assert_eq!(titles, ["Warm Up Track"]);
 }
+
+/// The "Mixxx" folder is the import's own scaffolding, not a list the DJ
+/// chose, so importing a second playlist does not ask about replacing it —
+/// only a playlist with a name already in the library is worth a question.
+#[test]
+fn only_playlists_with_a_name_already_there_are_asked_about() {
+    let mixxx = Fixture::new();
+    let first = mixxx.add_track("First", "Artist");
+    let second = mixxx.add_track("Second", "Artist");
+    mixxx.add_playlist("Warm Up", 1, 0, &[first]);
+    mixxx.add_playlist("Main Set", 2, 0, &[second]);
+    mixxx.add_crate("Favourites", &[first]);
+
+    let library = rbl_mixxx::Library::open(&mixxx.db).unwrap();
+    let (location, _root, mut writer) = rbxport_library();
+    let warm_up = library.playlists().unwrap()[0].id;
+    import(&library, &mut writer, Some(&[warm_up]), Some(&[]));
+
+    // A different playlist, and the crate the folder is over: nothing of
+    // either is in the library yet, so nothing is asked about.
+    let both: Vec<i64> = library.playlists().unwrap().iter().map(|list| list.id).collect();
+    let fresh = rbl_mixxx::collection(&library, Some(&both[1..]), Some(&[])).unwrap();
+    assert_eq!(fresh.same_named_playlists(&writer).unwrap(), Vec::<String>::new());
+
+    // The one already imported is named, so the DJ is asked about it.
+    let again = rbl_mixxx::collection(&library, Some(&[warm_up]), Some(&[])).unwrap();
+    assert_eq!(again.same_named_playlists(&writer).unwrap(), ["Warm Up"]);
+
+    // The folder alone is never a question, even though it exists.
+    assert_eq!(rbl_mixxx::collection(&library, None, None).unwrap().same_named_playlists(&writer).unwrap(), ["Warm Up"]);
+    drop(writer);
+    drop(location);
+}

@@ -194,6 +194,21 @@ impl Collection {
     /// kind, in document order. Read-only, so a caller can ask before
     /// importing, as rekordbox does (issue #152).
     pub fn same_named_lists(&self, writer: &Writer) -> Result<Vec<String>> {
+        self.same_named(writer, true)
+    }
+
+    /// The same, playlists only.
+    ///
+    /// A collection whose folders are its own scaffolding — a Mixxx import
+    /// always lands under the same "Mixxx" folder — would otherwise ask
+    /// "replace the lists with these names?" on every import after the first,
+    /// about a folder nobody can replace. Folders are still walked, so a
+    /// playlist is compared under the folder it really sits in.
+    pub fn same_named_playlists(&self, writer: &Writer) -> Result<Vec<String>> {
+        self.same_named(writer, false)
+    }
+
+    fn same_named(&self, writer: &Writer, folders: bool) -> Result<Vec<String>> {
         let mut found = Vec::new();
         let mut parents: Vec<Option<String>> = vec![Some(ROOT.to_owned())];
         let mut claimed: HashSet<String> = HashSet::new();
@@ -207,7 +222,9 @@ impl Collection {
                 _ => None,
             };
             if let Some(id) = &existing {
-                found.push(node.name.clone());
+                if folders || !node.folder {
+                    found.push(node.name.clone());
+                }
                 claimed.insert(id.clone());
             }
             parents.push(existing);

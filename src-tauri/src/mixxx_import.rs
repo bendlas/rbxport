@@ -208,7 +208,10 @@ pub async fn import_mixxx<R: tauri::Runtime>(
         let outcome = writing
             .write(|writer| {
                 if !replace.unwrap_or(false) {
-                    let same_named = collection.same_named_lists(writer)?;
+                    // Playlists only: the "Mixxx" folder is scaffolding, and
+                    // asking to replace it every time is a question with no
+                    // answer.
+                    let same_named = collection.same_named_playlists(writer)?;
                     if !same_named.is_empty() {
                         return Ok(Err(same_named));
                     }
@@ -271,8 +274,6 @@ pub async fn import_mixxx<R: tauri::Runtime>(
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "a test that cannot make a temp dir has nothing to say")]
 mod tests {
-    use std::path::PathBuf;
-
     use super::{chosen, Chosen, preferred_library};
 
     /// A library the DJ chose comes first, even where Mixxx's own is also
@@ -309,7 +310,7 @@ mod tests {
     #[test]
     fn no_library_anywhere_is_none() {
         let dir = tempfile::tempdir().expect("temp dir");
-        assert_eq!(preferred_library(None, [PathBuf::from(dir.path().join("none"))]), None);
+        assert_eq!(preferred_library(None, [dir.path().join("none")]), None);
     }
 
     fn ids(ids: &[&str]) -> Vec<String> {
