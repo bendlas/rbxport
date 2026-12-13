@@ -496,3 +496,22 @@ Open `[UNKNOWN]`s to settle in phase 0 or 1:
    acceptable as the documented requirement?
 4. Does this feature belong in the shipped app at all, or in a `rbxport-mixxx`
    fork/companion, given the "fewer features" vision?
+5. **Where Mixxx lives in the interface** (raised after the first hands-on
+   test). The Mixxx column inside the Sync Manager works, but a DJ's mental
+   model is a *source*: an opened `mixxxdb.sqlite` should sit beside
+   Playlists / Explorer / Devices, with its playlists browsable and two
+   actions per list —
+   - **send it to a device**, keeping Mixxx's own analysis (no re-analysis),
+     and
+   - **copy it into rbxport's playlists**, where rbxport re-analyses it and
+     later edits stay local.
+   The second action is the import that exists. The first is not: device
+   export writes rows that the library already holds (`export_tracks_to_device`
+   takes library track ids, and the USB writer builds its database from a
+   snapshot of `master.db`), so there is no path today for writing a stick
+   from tracks rbxport does not hold. Two ways to give it one —
+   (a) import with the grid kept, then export, which leaves the tracks and a
+   list in rbxport (no trace-free export), or
+   (b) a new foreign-track export path that authors a stick's database,
+   audio and ANLZ straight from Mixxx's rows, leaving rbxport's library
+   untouched. (b) is the real thing and is several times (a)'s work.

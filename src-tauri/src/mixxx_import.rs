@@ -29,19 +29,37 @@ fn mixxx_error(error: &MixxxError) -> AppError {
     AppError::new(ErrorKind::Malformed, message).with_detail(error.to_string())
 }
 
+/// Which library to open when the caller names none: the one opened last
+/// while it is still there, else the first of Mixxx's own places.
+///
+/// A path picked in one window has to reach the other, and the manager window
+/// cannot be handed one, so the choice is remembered in [`AppState`]; a
+/// library that has since moved falls back to the search rather than failing.
+fn preferred_library(
+    remembered: Option<std::path::PathBuf>,
+    candidates: impl IntoIterator<Item = std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    remembered
+        .filter(|path| path.is_file())
+        .or_else(|| candidates.into_iter().find(|path| path.is_file()))
+}
+
 /// Mixxx's own database where Mixxx keeps it, `None` when there is none to
 /// open (a fresh machine, or a different data directory).
 #[tauri::command]
-pub async fn mixxx_default_library() -> AppResult<Option<String>> {
+pub async fn mixxx_default_library(state: State<'_, Arc<AppState>>) -> AppResult<Option<String>> {
+    let state = Arc::clone(&state);
     blocking("mixxx_default_library", move || {
-        Ok(rbl_mixxx::candidate_library_paths().into_iter().find(|path| path.is_file()).map(|path| path.to_string_lossy().into_owned()))
+        Ok(preferred_library(state.mixxx_library(), rbl_mixxx::candidate_library_paths())
+            .map(|path| path.to_string_lossy().into_owned()))
     })
     .await
 }
 
 /// The Mixxx library at `path`, read for its tree. Nothing is written.
 #[tauri::command]
-pub async fn mixxx_library_at(path: String) -> AppResult<MixxxLibraryDto> {
+pub async fn mixxx_library_at(state: State<'_, Arc<AppState>>, path: String) -> AppResult<MixxxLibraryDto> {
+    state.remember_mixxx_library(&path);
     blocking("mixxx_library_at", move || {
         let library = MixxxLibrary::open(&path).map_err(|error| mixxx_error(&error))?;
         let playlists = library.playlists().map_err(|error| mixxx_error(&error))?;
@@ -214,4 +232,48 @@ pub async fn import_mixxx<R: tauri::Runtime>(
         crate::commands::announce_history(&app, &state_for_reload);
     }
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::preferred_library;
+
+    /// A library the DJ chose comes first, even where Mixxx's own is also
+    /// there, because the choice is the more recent answer.
+    #[test]
+    fn a_remembered_library_wins_over_the_search() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let chosen = dir.path().join("elsewhere.sqlite");
+        let mixxx_own = dir.path().join("mixxxdb.sqlite");
+        std::fs::write(&chosen, b"").expect("chosen");
+        std::fs::write(&mixxx_own, b"").expect("own");
+        assert_eq!(
+            preferred_library(Some(chosen.clone()), [mixxx_own.clone()]),
+            Some(chosen),
+        );
+    }
+
+    /// A library that has since been moved or deleted does not keep the
+    /// manager from finding the one Mixxx is running on.
+    #[test]
+    fn a_remembered_library_that_is_gone_falls_back_to_the_search() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let gone = dir.path().join("gone.sqlite");
+        let mixxx_own = dir.path().join("mixxxdb.sqlite");
+        std::fs::write(&mixxx_own, b"").expect("own");
+        assert_eq!(
+            preferred_library(Some(gone), [mixxx_own.clone()]),
+            Some(mixxx_own),
+        );
+    }
+
+    /// Nothing remembered and nothing beside it: no library, which is what a
+    /// machine that has never run Mixxx answers.
+    #[test]
+    fn no_library_anywhere_is_none() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        assert_eq!(preferred_library(None, [PathBuf::from(dir.path().join("none"))]), None);
+    }
 }

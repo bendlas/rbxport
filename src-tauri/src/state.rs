@@ -62,6 +62,11 @@ pub struct AppState {
     drawing: parking_lot::Mutex<HashMap<String, Arc<rbl_analysis::waveform::Waveform>>>,
     /// The tracks the track list colours as played (#540).
     played: PlayedMarks,
+    /// The Mixxx library last opened here. The Sync Manager runs in a window
+    /// of its own with no way to be handed a path, and a DJ who chose a
+    /// `mixxxdb.sqlite` should see that one there rather than the default it
+    /// did not choose, so the path is remembered for the life of the app.
+    mixxx_library: parking_lot::Mutex<Option<std::path::PathBuf>>,
 }
 
 /// What rekordbox 7.2.19 colours green in its track list, held for the life
@@ -341,7 +346,18 @@ impl AppState {
             fresh_analysis: parking_lot::Mutex::new(HashMap::new()),
             drawing: parking_lot::Mutex::new(HashMap::new()),
             played: PlayedMarks::default(),
+            mixxx_library: parking_lot::Mutex::new(None),
         }
+    }
+
+    /// Remembers the Mixxx library a window opened, so the next one opens it.
+    pub(crate) fn remember_mixxx_library(&self, path: impl Into<std::path::PathBuf>) {
+        *self.mixxx_library.lock() = Some(path.into());
+    }
+
+    /// The Mixxx library opened last, whether or not the file is still there.
+    pub(crate) fn mixxx_library(&self) -> Option<std::path::PathBuf> {
+        self.mixxx_library.lock().clone()
     }
 
     /// The colouring marks a LINK session copies its played marks into.

@@ -2640,27 +2640,22 @@ function AppBody() {
     });
   }, [t, analysisPrefs.auto, analysis, refreshPlaylistTree]);
 
-  // File > Import Mixxx Library: the Sync Manager opens on a Mixxx column,
-  // which reads the library (Mixxx's own default, or a chosen file) and
-  // imports the ticked lists with their grids and cues.
+  // File > Import Mixxx Library: the Sync Manager opens on its Mixxx column,
+  // which reads the library and imports the ticked lists with their grids and
+  // cues. A library chosen here is remembered by the backend, so the manager
+  // window — which cannot be handed one — opens the same library; with none of
+  // Mixxx's own on this machine the choice is made here, before it opens.
   const importMixxxFromMenu = useCallback(async () => {
     report("Opening the Mixxx library…");
     try {
       const backend = await getBackend();
-      const path = await backend.mixxxDefaultLibrary();
-      const library = path
-        ? await backend.mixxxLibraryAt(path)
-        : await backend.chooseMixxxLibrary();
-      if (!library) {
+      const known = await backend.mixxxDefaultLibrary();
+      if (!known && !(await backend.chooseMixxxLibrary())) {
         setNote(null);
         return;
       }
-      // The manager reads the library itself; opening it is the whole job.
-      // Its Mixxx column shows the library this call just proved readable.
-      void getBackend().then(async (backend) => {
-        const opened = await backend.openSyncWindow().catch(() => false);
-        if (!opened) setSyncOpen(true);
-      });
+      const opened = await backend.openSyncWindow().catch(() => false);
+      if (!opened) setSyncOpen(true);
       setNote(null);
     } catch (e) {
       refuse(e instanceof Error ? e.message : "That Mixxx library could not be read.");
