@@ -99,6 +99,39 @@ correction matters and is not assumed.
 `[UNKNOWN]` Whether Mixxx's `FFmpeg` path trims AAC priming the way rbxport's
 declared timeline does.
 
+### How the measurement would be made
+
+Not done — no number above has been read out of Mixxx. The apparatus does
+exist: Mixxx 2.5 from the store runs headless on a virtual display
+
+```
+Xvfb :99 -screen 0 1280x800x24 &
+DISPLAY=:99 mixxx --settings-path /tmp/mx --log-level info
+```
+
+and a fresh `--settings-path` builds its own empty library, upgrading the
+schema from 0 to 39 in one run `[OBS]`. What it will not do without a person
+at the screen is scan a folder or analyse a track: the library path is set in
+its preferences, and a row inserted behind its back is not picked up. So the
+measurement is a manual one, in a scratch profile:
+
+1. Put a WAV in the scratch profile's music folder and a silent-looking click
+   every 500 ms, starting at frame 0 — 120 BPM exactly, at a known 44.1 kHz.
+2. Start Mixxx on that profile, add the file, let it analyse, then place a hot
+   cue on the first click and on the click at 4.000 s by eye on the waveform.
+3. Read `cues.position`: the difference between the cue's own sample position
+   and `frames × 2`, at the known click positions, is the decoder's own lead.
+   WAV should be zero. Repeat with the same audio as FLAC, AIFF, `.m4a` and as
+   MP3 encoded four ways (the timing-shift cases A–D), which is where the table
+   above stops being a citation.
+4. Record the numbers here, keyed by (platform, decoder, format, case), and put
+   them in `rbl_mixxx::offset` — `Offset::detection_order` is the one place that
+   returns them.
+
+The same fixture then makes a good round-trip check: import it into rbxport,
+export to a stick, open that stick in Mixxx, and see whether the cues land
+where the clicks are.
+
 ## Beat grids
 
 `library.beats` is a protobuf blob and `beats_version` says which message:
@@ -252,3 +285,90 @@ files.
   import rather than a box to tick.
 - Whether `datetime_added` can be honoured on import, or whether a new row is
   always "added now".
+
+## The source pane
+
+An opened `mixxxdb.sqlite` is a **source** on the main window's rail (`mixxx`),
+shown while Preferences › Advanced › Mixxx is on. Which libraries that section
+holds is a preference, not a remembered session:
+
+- `advanced.mixxxLibraries` — a list of entries, in rail order. An entry is
+  either a `mixxxdb.sqlite` path or the literal `"default"`, which is wherever
+  Mixxx keeps its own. `"default"` is stored rather than a resolved path: the
+  location differs per platform and moves with Mixxx's settings, so storing it
+  would be storing a guess. An empty list is the section turned off while the
+  integration stays on.
+- The section reads every entry at start. A library that cannot be read keeps
+  its **heading** with the reason rather than disappearing: a path that cannot
+  be opened is otherwise impossible to remove from the UI.
+- Each heading offers **Change…** (pick another file for that entry), **Forget**
+  (drop the entry, here and on the next start; the file is untouched and copies
+  already made stay) and **Add library…** (a second one beside it — another
+  install, or a stick).
+- Turning the integration on in Preferences with nothing stored adds
+  `"default"`, so the section appears by itself on a machine that runs Mixxx.
+
+Commands behind it:
+
+- `mixxx_default_library(known?)` — the library a caller that names none should
+  open: the one opened last in this run, else the first of `known` (the
+  preference entries) that is still a file, else the first of Mixxx's own
+  places. Null when there is none, so the caller can offer a file dialog.
+- `mixxx_library_at(path)` — `MixxxLibraryDto`: the schema version, the
+  collection's size, and the tree (`mixxxLibrary` → `mixxxFolder` →
+  `mixxxPlaylist`, ids `mixxx:folder:<kind>`, `mixxx:p:<id>`, `mixxx:c:<id>`).
+  It also remembers `path` in `AppState.mixxx_library`, which is how the Sync
+  Manager's window, unable to be handed one, opens the same file. The main
+  window qualifies those ids with the library's index (`mixxx:2:p:7`) before
+  they go in the tree, so two libraries' playlist 7 stay apart, and strips it
+  again for the commands, which are told the file by path.
+- `mixxx_tracks(path, list)` — `MixxxTrackDto[]` in Mixxx's own order, the
+  same rows the importer would read (`playlist_tracks` / `crate_tracks`, a
+  folder being the concatenation of its kind). A file that is not on this
+  machine is a row with `missing: true`, not a missing row: another machine's
+  library is the case the pane exists for.
+
+`import_mixxx` takes `atRoot`. With it the collection is built by
+`rbl_mixxx::collection_at_root`, which puts the playlists and crates at the
+top level with no `Mixxx` / `Mixxx Crates` folders — a copy severs its link to
+Mixxx, so nothing about where it came from is kept. Without it, the Sync
+Manager's import keeps the two folders.
+
+### Rows
+
+A Mixxx row is not a library row, so it cannot be edited, rated or added to a
+playlist as itself; what it can do is play. Clicking a row selects it and the
+pane shows what Mixxx knows about it beside the list; double-click or Enter
+puts it on deck 1, and the details column has **Load Deck 1** / **Load Deck 2**.
+A row whose file is not on this machine refuses both and says so.
+
+`src/lib/mixxxRow.ts` builds the row a deck needs with the id `file:<path>` —
+the same loose id the Explorer gives a file the library does not hold, which
+`rbl_index::Library::audio_path_of` resolves straight to the path. So a deck
+plays a Mixxx track with nothing about it in `master.db`, and no command had to
+learn about Mixxx. What the row does *not* carry is analysis: `analysed` is 0
+and there is no ANLZ, so the waveform is the file's own (or none) and Mixxx's
+grid is not drawn. Such a row also has no Info panel of this library's — hence
+the pane's own details column instead of the usual one.
+
+### Dragging
+
+A row can be dragged, and it travels as the loose file it is: the Explorer's
+`file:` id with `folder` as its source and no list position (Mixxx's order is
+not a view this app can read on from, so a deck's continuation stays off). Every
+drop that already takes a loose file therefore takes a Mixxx row, with the
+consequences that has always had:
+
+- onto a **deck** — it plays;
+- onto a **playlist** — the file is imported into the library first
+  (`importLoose`) and then added, as dropping a file from the Explorer does;
+- onto a **stick's playlist** — the file is copied, once again like the
+  Explorer's;
+- onto the **LINK strip** — the player is told to load it, which it can only do
+  if the track is in the library.
+
+So a drag is the deliberate action that turns a Mixxx track into a library
+track; nothing about the copy imports by itself.
+
+Removing a list is not offered: the pane browses and copies. Writeback to
+Mixxx is a later phase (`docs/plans/mixxx-interop.md`).

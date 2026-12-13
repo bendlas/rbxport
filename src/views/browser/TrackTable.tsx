@@ -872,8 +872,12 @@ export interface TrackDrag {
    * was on [OBS].
    */
   row: RowDto;
-  /** Position of the row the deck loads, including for a selected group. */
-  position: ListPosition;
+  /**
+   * Position of the row the deck loads, including for a selected group. A
+   * source that is not a library list — the Mixxx pane's rows — has none: its
+   * rows continue into nothing, and a deck leaves its continuation alone.
+   */
+  position?: ListPosition;
 }
 
 export interface TrackTableProps {

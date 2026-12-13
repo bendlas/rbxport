@@ -74,6 +74,33 @@ pub fn collection(
     playlists: Option<&[i64]>,
     crates: Option<&[i64]>,
 ) -> Result<Collection, MixxxError> {
+    collection_placed(library, playlists, crates, true)
+}
+
+/// The same collection with its lists at the top level, under no folder.
+///
+/// A copy of one Mixxx playlist into rbxport is a copy: it keeps no record of
+/// where it came from, so a `Mixxx` folder over it would be tracking a link
+/// that no longer exists. Mixed in among the playlists the DJ already has, the
+/// lists are simply playlists, and a name already there is the same-named
+/// question every import asks.
+pub fn collection_at_root(
+    library: &Library,
+    playlists: Option<&[i64]>,
+    crates: Option<&[i64]>,
+) -> Result<Collection, MixxxError> {
+    collection_placed(library, playlists, crates, false)
+}
+
+/// `folders` decides whether the two lists are wrapped in rbxport folders of
+/// their own ([`PLAYLISTS_FOLDER`] and [`CRATES_FOLDER`]) or stand at the top
+/// level of the tree.
+fn collection_placed(
+    library: &Library,
+    playlists: Option<&[i64]>,
+    crates: Option<&[i64]>,
+    folders: bool,
+) -> Result<Collection, MixxxError> {
     let all_playlists = library.playlists()?;
     let all_crates = library.crates()?;
     // `None` is "every list of this kind", a list of ids is exactly those and
@@ -94,36 +121,31 @@ pub fn collection(
     // `(id, is a playlist)` for each list that becomes a node, and where its
     // node sits, so the members can be attached after the rows are read.
     let mut lists: Vec<(i64, bool, usize)> = Vec::new();
-    if !wanted_playlists.is_empty() {
-        collection.nodes.push(ImportedNode {
-            name: PLAYLISTS_FOLDER.to_owned(),
-            folder: true,
-            depth: 0,
-            track_ids: Vec::new(),
-        });
-        for list in &wanted_playlists {
-            lists.push((list.id, true, collection.nodes.len()));
+    // A folder over each kind, and the lists one level under it; or the lists
+    // themselves at the top level, when this import is a copy that keeps no
+    // link back to Mixxx.
+    let list_depth = usize::from(folders);
+    for (wanted, name, is_playlist) in [
+        (&wanted_playlists, PLAYLISTS_FOLDER, true),
+        (&wanted_crates, CRATES_FOLDER, false),
+    ] {
+        if wanted.is_empty() {
+            continue;
+        }
+        if folders {
             collection.nodes.push(ImportedNode {
-                name: list.name.clone(),
-                folder: false,
-                depth: 1,
+                name: name.to_owned(),
+                folder: true,
+                depth: 0,
                 track_ids: Vec::new(),
             });
         }
-    }
-    if !wanted_crates.is_empty() {
-        collection.nodes.push(ImportedNode {
-            name: CRATES_FOLDER.to_owned(),
-            folder: true,
-            depth: 0,
-            track_ids: Vec::new(),
-        });
-        for list in &wanted_crates {
-            lists.push((list.id, false, collection.nodes.len()));
+        for list in wanted {
+            lists.push((list.id, is_playlist, collection.nodes.len()));
             collection.nodes.push(ImportedNode {
                 name: list.name.clone(),
                 folder: false,
-                depth: 1,
+                depth: list_depth,
                 track_ids: Vec::new(),
             });
         }

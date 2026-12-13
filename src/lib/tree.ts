@@ -239,7 +239,7 @@ export function toggle(collapsed: ReadonlySet<string>, id: string): Set<string> 
  * sight, so a button whose whole job is to scroll to the first row is a
  * shortcut to where you already are.
  */
-export type Source = "playlists" | "related" | "histories" | "tagList" | "explorer" | "devices";
+export type Source = "playlists" | "related" | "histories" | "tagList" | "explorer" | "devices" | "mixxx";
 
 /**
  * The Related Tracks section: rekordbox's three criteria under a heading,
@@ -309,6 +309,10 @@ export function nodesForSource(nodes: readonly TreeNode[], source: Source): Tree
       return nodes.filter((n) => n.kind === "related" || n.kind === "relatedCriterion");
     case "tagList":
       return nodes.filter((n) => n.kind === "tagList");
+    case "mixxx":
+      // Mixxx's own library, when one is open: its heading, the folder over
+      // one kind of list, and the lists themselves.
+      return nodes.filter((n) => n.kind === "mixxxLibrary" || n.kind === "mixxxFolder" || n.kind === "mixxxPlaylist");
     case "explorer":
       // The heading first, as with histories: jumping there lands on the
       // section, which rekordbox opens as an empty Explorer. A note is the
@@ -331,7 +335,7 @@ export function nodesForSource(nodes: readonly TreeNode[], source: Source): Tree
 /** Sources with nothing under them, so the rail can dim rather than hide them. */
 export function emptySources(nodes: readonly TreeNode[]): Set<Source> {
   const empty = new Set<Source>();
-  for (const source of ["playlists", "histories", "explorer", "devices"] as const) {
+  for (const source of ["playlists", "histories", "explorer", "devices", "mixxx"] as const) {
     if (nodesForSource(nodes, source).length === 0) empty.add(source);
   }
   return empty;
@@ -357,6 +361,10 @@ export function sourceOf(nodes: readonly TreeNode[], selectedId: string | null):
     case "deviceFolder":
     case "devicePlaylist":
       return "devices";
+    case "mixxxLibrary":
+    case "mixxxFolder":
+    case "mixxxPlaylist":
+      return "mixxx";
     case "explorer":
     case "directory":
       return "explorer";

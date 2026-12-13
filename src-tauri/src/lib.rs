@@ -769,6 +769,7 @@ pub fn run() {
             commands::export_xml,
             mixxx_import::mixxx_default_library,
             mixxx_import::mixxx_library_at,
+            mixxx_import::mixxx_tracks,
             mixxx_import::import_mixxx,
             commands::list_backups,
             commands::backup_directory,

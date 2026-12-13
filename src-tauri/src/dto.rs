@@ -652,6 +652,30 @@ pub struct MixxxLibraryDto {
     pub tracks: u32,
 }
 
+/// One track of a Mixxx list, as the Mixxx source pane lists it.
+///
+/// The row is Mixxx's own: nothing of it is in `master.db`, so nothing here is
+/// a library id, and editing it is not possible — the pane browses and copies.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixxxTrackDto {
+    /// `library.id`, which is what `mixxx:p:<id>`'s members are.
+    pub id: i64,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    /// Mixxx's analysed tempo, before any grid an import would apply.
+    pub bpm: Option<f64>,
+    /// The key in rekordbox's spelling, as an import would write it.
+    pub key: Option<String>,
+    pub length_ms: u32,
+    /// The path as Mixxx holds it, whether or not the file is on this machine.
+    pub path: String,
+    /// The file is not where Mixxx says it is — another computer's library,
+    /// most often, or a drive that is not plugged in.
+    pub missing: bool,
+}
+
 /// One explicit library backup, for Preferences › Backups.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

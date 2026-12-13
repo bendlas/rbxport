@@ -294,3 +294,28 @@ fn only_playlists_with_a_name_already_there_are_asked_about() {
     drop(writer);
     drop(location);
 }
+
+/// A copy that severs its link lands flat: the lists are among the DJ's own,
+/// with no `Mixxx` folder over them and no `Mixxx Crates` folder either.
+#[test]
+fn a_copy_at_the_root_wraps_nothing() {
+    let mixxx = Fixture::new();
+    let first = mixxx.add_track("First", "Artist");
+    mixxx.add_playlist("Warm Up", 1, 0, &[first]);
+    mixxx.add_crate("Favourites", &[first]);
+    let library = rbl_mixxx::Library::open(&mixxx.db).unwrap();
+
+    let flat = rbl_mixxx::collection_at_root(&library, None, None).unwrap();
+    let names: Vec<(&str, bool, usize)> = flat.nodes.iter().map(|node| (node.name.as_str(), node.folder, node.depth)).collect();
+    assert_eq!(names, [("Warm Up", false, 0), ("Favourites", false, 0)]);
+    drop(library);
+
+    // The Sync Manager's import keeps the two folders it has always made.
+    let library = rbl_mixxx::Library::open(&mixxx.db).unwrap();
+    let folders = rbl_mixxx::collection(&library, None, None).unwrap();
+    let names: Vec<(&str, bool, usize)> = folders.nodes.iter().map(|node| (node.name.as_str(), node.folder, node.depth)).collect();
+    assert_eq!(
+        names,
+        [("Mixxx", true, 0), ("Warm Up", false, 1), ("Mixxx Crates", true, 0), ("Favourites", false, 1)],
+    );
+}

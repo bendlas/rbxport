@@ -29,6 +29,30 @@ describe("path mappings (#1057)", () => {
   });
 });
 
+describe("the Mixxx libraries", () => {
+  it("keeps the paths a DJ added and the one that means Mixxx's own place", () => {
+    const stored = { advanced: { mixxxLibraries: ["/a/mixxxdb.sqlite", "default", "/b/mixxxdb.sqlite"] } };
+    expect(sanitisePreferences(stored).advanced.mixxxLibraries)
+      .toEqual(["/a/mixxxdb.sqlite", "default", "/b/mixxxdb.sqlite"]);
+  });
+
+  it("drops what is not a path, and the same library twice", () => {
+    for (const bad of ["x", "", "   ", 7, null, {}, [["/a/mixxxdb.sqlite"]]]) {
+      expect(sanitisePreferences({ advanced: { mixxxLibraries: bad } }).advanced.mixxxLibraries).toEqual([]);
+    }
+    // A list of one-word entries is not a list of libraries.
+    expect(sanitisePreferences({ advanced: { mixxxLibraries: ["x", "y", 3] } }).advanced.mixxxLibraries).toEqual([]);
+    expect(sanitisePreferences({
+      advanced: { mixxxLibraries: ["/a/mixxxdb.sqlite", "/a/mixxxdb.sqlite", "default", "default"] },
+    }).advanced.mixxxLibraries).toEqual(["/a/mixxxdb.sqlite", "default"]);
+  });
+
+  it("is empty for preferences written before Mixxx was read at all", () => {
+    expect(DEFAULT_PREFERENCES.advanced.mixxxLibraries).toEqual([]);
+    expect(sanitisePreferences({ advanced: { mixxxIntegration: true } }).advanced.mixxxLibraries).toEqual([]);
+  });
+});
+
 describe("sanitisePreferences", () => {
   it("keeps the chosen output device and treats anything else as the system default (#799)", () => {
     expect(DEFAULT_PREFERENCES.audio.outputDevice).toBeNull();

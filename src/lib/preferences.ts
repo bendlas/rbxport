@@ -67,6 +67,13 @@ export function quantizeFraction(value: QuantizeBeat): number {
  * [ASSUME] — rekordbox's own steps have not been measured, only that the
  * slider has a small end and a large one.
  */
+/**
+ * The Mixxx library entry that means "wherever Mixxx keeps its own", rather
+ * than a path: the default location differs per platform and per install, so
+ * a stored absolute path would be a guess. The backend searches for it.
+ */
+export const MIXXX_DEFAULT_LIBRARY = "default";
+
 export const BROWSE_SCALE_STEPS = 5;
 export const BROWSE_SCALES: readonly number[] = [0.8, 0.9, 1, 1.15, 1.3];
 export const BROWSE_SCALE_DEFAULT = 2;
@@ -375,6 +382,18 @@ export interface AdvancedPreferences {
    */
   mixxxIntegration: boolean;
   /**
+   * The Mixxx libraries the rail's Mixxx section shows, in rail order. An
+   * entry is a `mixxxdb.sqlite` path, or {@link MIXXX_DEFAULT_LIBRARY} for
+   * wherever Mixxx keeps its own — found rather than fixed, because it is a
+   * different place on every machine and moves with Mixxx's settings.
+   *
+   * Remembered here rather than in the backend because a path the DJ picked
+   * has to survive a restart: [`AppState`]'s memory lasts as long as the run.
+   * An empty list is the section turned off without Mixxx integration being
+   * turned off — a DJ who has looked at a library and is done with it.
+   */
+  mixxxLibraries: string[];
+  /**
    * Browse › "Write metadata edits to the audio file's tags" (#1238): an
    * edited title, artist, album, year, track or disc number, original artist,
    * composer, remixer, lyricist, genre, label or key is also written into the
@@ -540,6 +559,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     myTagComments: false,
     protectLibrary: true,
     mixxxIntegration: false,
+    mixxxLibraries: [],
     writeMetadataTags: false,
     doubleClickToEdit: false,
     duplicateTracks: "ask",
@@ -619,6 +639,21 @@ function step(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < BROWSE_SCALE_STEPS
     ? value
     : fallback;
+}
+
+/** The stored Mixxx libraries: real paths, plus the one "wherever Mixxx is". */
+function mixxxLibraryEntries(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const entries: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const entry = item.trim();
+    // A bare word other than the sentinel is not a library: it would be a
+    // relative path resolved against whatever the app's directory is.
+    if (entry !== MIXXX_DEFAULT_LIBRARY && entry.length < 2) continue;
+    if (!entries.includes(entry)) entries.push(entry);
+  }
+  return entries;
 }
 
 function strings(value: unknown): string[] {
@@ -780,6 +815,7 @@ export function sanitisePreferences(value: unknown): Preferences {
       writeMetadataTags: bool(advanced.writeMetadataTags, false),
       // Likewise: a preference stored before Mixxx import existed is off.
       mixxxIntegration: bool(advanced.mixxxIntegration, false),
+      mixxxLibraries: mixxxLibraryEntries(advanced.mixxxLibraries),
       doubleClickToEdit: bool(advanced.doubleClickToEdit, d.advanced.doubleClickToEdit),
       myTagComments: bool(advanced.myTagComments, d.advanced.myTagComments),
       duplicateTracks: oneOf(advanced.duplicateTracks, DUPLICATE_TRACKS, d.advanced.duplicateTracks),

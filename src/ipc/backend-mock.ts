@@ -3654,6 +3654,8 @@ export function createMockBackend(options: MockOptions = {}): Backend {
       ],
     }),
     importMixxx: (_path, ids) => wait({ imported: ids.length, existing: 0, skipped: [], playlists: ids.length, cues: 0, tracks: [] }),
+    mixxxTracks: () => wait([]),
+
     chooseItunesLibrary: () => wait(null),
     itunesLibraryAt: (path) => wait({ path, tree: MOCK_ITUNES_TREE }),
     importItunesSelected: (_path, ids) => wait({ imported: ids.length, existing: 0, skipped: [], playlists: ids.length, cues: 0, tracks: [] }),

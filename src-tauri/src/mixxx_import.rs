@@ -13,7 +13,9 @@ use rbl_db::importer::import_with_grids;
 use rbl_mixxx::{Library as MixxxLibrary, MixxxError};
 use tauri::State;
 
-use crate::dto::{ExportProgressDto, ImportedTrackDto, MixxxLibraryDto, TreeNodeDto, XmlImportReportDto};
+use crate::dto::{
+    ExportProgressDto, ImportedTrackDto, MixxxLibraryDto, MixxxTrackDto, TreeNodeDto, XmlImportReportDto,
+};
 use crate::state::AppState;
 use crate::commands::{blocking, write_error};
 use crate::{AppError, AppResult, ErrorKind};
@@ -30,27 +32,37 @@ fn mixxx_error(error: &MixxxError) -> AppError {
 }
 
 /// Which library to open when the caller names none: the one opened last
-/// while it is still there, else the first of Mixxx's own places.
+/// while it is still there, else one the caller knows about, else the first
+/// of Mixxx's own places.
 ///
 /// A path picked in one window has to reach the other, and the manager window
-/// cannot be handed one, so the choice is remembered in [`AppState`]; a
-/// library that has since moved falls back to the search rather than failing.
+/// cannot be handed one, so the choice is remembered in [`AppState`]. That
+/// memory lasts as long as the app does, so the libraries a DJ added are also
+/// passed in — they are what Preferences stores — and a library that has since
+/// moved falls back to the search rather than failing.
 fn preferred_library(
     remembered: Option<std::path::PathBuf>,
+    known: impl IntoIterator<Item = std::path::PathBuf>,
     candidates: impl IntoIterator<Item = std::path::PathBuf>,
 ) -> Option<std::path::PathBuf> {
     remembered
-        .filter(|path| path.is_file())
-        .or_else(|| candidates.into_iter().find(|path| path.is_file()))
+        .into_iter()
+        .chain(known)
+        .chain(candidates)
+        .find(|path| path.is_file())
 }
 
 /// Mixxx's own database where Mixxx keeps it, `None` when there is none to
 /// open (a fresh machine, or a different data directory).
 #[tauri::command]
-pub async fn mixxx_default_library(state: State<'_, Arc<AppState>>) -> AppResult<Option<String>> {
+pub async fn mixxx_default_library(
+    state: State<'_, Arc<AppState>>,
+    known: Option<Vec<String>>,
+) -> AppResult<Option<String>> {
     let state = Arc::clone(&state);
     blocking("mixxx_default_library", move || {
-        Ok(preferred_library(state.mixxx_library(), rbl_mixxx::candidate_library_paths())
+        let known = known.unwrap_or_default().into_iter().map(std::path::PathBuf::from);
+        Ok(preferred_library(state.mixxx_library(), known, rbl_mixxx::candidate_library_paths())
             .map(|path| path.to_string_lossy().into_owned()))
     })
     .await
@@ -116,6 +128,76 @@ pub async fn mixxx_library_at(state: State<'_, Arc<AppState>>, path: String) -> 
     .await
 }
 
+/// The tracks of one Mixxx list — a playlist, a crate, or the folder over
+/// either — in the order Mixxx keeps them. Nothing is written.
+///
+/// The rows are Mixxx's, not the library's: a DJ browses them here when the
+/// files are another machine's, which is why a file that is not on this
+/// machine is a `missing` row rather than no row.
+#[tauri::command]
+pub async fn mixxx_tracks(path: String, list: String) -> AppResult<Vec<MixxxTrackDto>> {
+    blocking("mixxx_tracks", move || {
+        let library = MixxxLibrary::open(&path).map_err(|error| mixxx_error(&error))?;
+        let ids = list_members(&library, &list)?;
+        let rows = library.tracks(&ids).map_err(|error| mixxx_error(&error))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| MixxxTrackDto {
+                key: row.key_name(),
+                id: row.id,
+                title: row.title,
+                artist: row.artist,
+                album: row.album,
+                bpm: row.bpm,
+                length_ms: length_ms(row.duration_secs),
+                missing: !std::path::Path::new(&row.location).is_file(),
+                path: row.location,
+            })
+            .collect())
+    })
+    .await
+}
+
+/// A Mixxx length, which is a number of seconds, in milliseconds.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a length is a positive number of seconds; the clamp keeps it in u32's range"
+)]
+fn length_ms(seconds: f64) -> u32 {
+    (seconds.max(0.0) * 1000.0).round().min(f64::from(u32::MAX)) as u32
+}
+
+/// The track ids a tree id names: one list's members, or every member of the
+/// folder over one kind of list, each track once.
+fn list_members(library: &MixxxLibrary, list: &str) -> AppResult<Vec<i64>> {
+    // `lists` are playlist or crate ids, all of one kind; `None` is a tree id
+    // that names no list at all.
+    let families: Option<(Vec<i64>, bool)> = match list {
+        FOLDER_PLAYLISTS => Some((library.playlists().map_err(|error| mixxx_error(&error))?.iter().map(|row| row.id).collect(), true)),
+        FOLDER_CRATES => Some((library.crates().map_err(|error| mixxx_error(&error))?.iter().map(|row| row.id).collect(), false)),
+        _ => list
+            .strip_prefix("mixxx:p:")
+            .and_then(|id| id.parse().ok())
+            .map(|id| (vec![id], true))
+            .or_else(|| list.strip_prefix("mixxx:c:").and_then(|id| id.parse().ok()).map(|id| (vec![id], false))),
+    };
+    let Some((lists, is_playlist)) = families else {
+        return Err(AppError::new(ErrorKind::Malformed, "That is not a list in the Mixxx library."));
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for id in lists {
+        let tracks = if is_playlist { library.playlist_tracks(id) } else { library.crate_tracks(id) };
+        for track in tracks.map_err(|error| mixxx_error(&error))? {
+            if seen.insert(track) {
+                out.push(track);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The ids [`mixxx_library_at`] gives the folder over the playlists.
 const FOLDER_PLAYLISTS: &str = "mixxx:folder:playlists";
 /// The same for the folder over the crates.
@@ -176,6 +258,7 @@ pub async fn import_mixxx<R: tauri::Runtime>(
     path: String,
     ids: Vec<String>,
     replace: Option<bool>,
+    at_root: Option<bool>,
 ) -> AppResult<XmlImportReportDto> {
     let Chosen { playlists, crates } = chosen(&ids);
     let (state_for_reload, writing) = (Arc::clone(&state), Arc::clone(&state));
@@ -183,8 +266,11 @@ pub async fn import_mixxx<R: tauri::Runtime>(
     let path_for_progress = path.clone();
     let (report, changed_playlists) = blocking("import_mixxx", move || {
         let mixxx = MixxxLibrary::open(&path).map_err(|error| mixxx_error(&error))?;
-        let collection = rbl_mixxx::collection(&mixxx, playlists.as_deref(), crates.as_deref())
-            .map_err(|error| mixxx_error(&error))?;
+        // A copy from the source pane severs the link, so it lands among the
+        // DJ's own playlists; the Sync Manager's import keeps the folder over
+        // each kind of list.
+        let build = if at_root.unwrap_or(false) { rbl_mixxx::collection_at_root } else { rbl_mixxx::collection };
+        let collection = build(&mixxx, playlists.as_deref(), crates.as_deref()).map_err(|error| mixxx_error(&error))?;
         if collection.is_empty() {
             return Err(AppError::new(ErrorKind::Malformed, "That Mixxx library holds nothing to import."));
         }
@@ -286,7 +372,7 @@ mod tests {
         std::fs::write(&chosen, b"").expect("chosen");
         std::fs::write(&mixxx_own, b"").expect("own");
         assert_eq!(
-            preferred_library(Some(chosen.clone()), [mixxx_own.clone()]),
+            preferred_library(Some(chosen.clone()), [], [mixxx_own.clone()]),
             Some(chosen),
         );
     }
@@ -300,8 +386,23 @@ mod tests {
         let mixxx_own = dir.path().join("mixxxdb.sqlite");
         std::fs::write(&mixxx_own, b"").expect("own");
         assert_eq!(
-            preferred_library(Some(gone), [mixxx_own.clone()]),
+            preferred_library(Some(gone), [], [mixxx_own.clone()]),
             Some(mixxx_own),
+        );
+    }
+
+    /// A library the DJ added earlier but has not opened in this run: still
+    /// preferred over Mixxx's own place, which may well be a different one.
+    #[test]
+    fn a_library_from_preferences_wins_over_the_search() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let added = dir.path().join("usb.sqlite");
+        let mixxx_own = dir.path().join("mixxxdb.sqlite");
+        std::fs::write(&added, b"").expect("added");
+        std::fs::write(&mixxx_own, b"").expect("own");
+        assert_eq!(
+            preferred_library(None, [added.clone()], [mixxx_own.clone()]),
+            Some(added),
         );
     }
 
@@ -310,7 +411,7 @@ mod tests {
     #[test]
     fn no_library_anywhere_is_none() {
         let dir = tempfile::tempdir().expect("temp dir");
-        assert_eq!(preferred_library(None, [dir.path().join("none")]), None);
+        assert_eq!(preferred_library(None, [], [dir.path().join("none")]), None);
     }
 
     fn ids(ids: &[&str]) -> Vec<String> {

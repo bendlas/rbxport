@@ -352,6 +352,49 @@ the shared intermediate exist from phase 1.
 | Date added | `datetime_added` | `DateCreated` | Import where the writer allows it; otherwise leave as import time and say so. |
 | Waveform | Mixxx analysis blobs | ANLZ `PWV*` | Never imported. rbxport analyses it. |
 
+## Where this stands (2026-10, after Phase 6a)
+
+Shipped and in use:
+
+| piece | where |
+| --- | --- |
+| reader + report (`rbl-mixxx`) | `crates/rbl-mixxx`, `cargo run -p rbl-mixxx --example report -- <mixxxdb.sqlite>` |
+| one-shot import (whole library or ticked lists) | File › Import Mixxx Library…, `src-tauri/src/mixxx_import.rs` |
+| Mixxx as a source on the rail: several libraries, remembered in Preferences, Change…/Forget/Add library… | `src/app/App.tsx`, `src/views/mixxx/MixxxPane.tsx` |
+| copy one list into the Playlists root, severing the link | `rbl_mixxx::collection_at_root` + `import_mixxx(at_root)` |
+| rows select, show their facts, load onto a deck, drag (deck / playlist / stick) | `src/lib/mixxxRow.ts` — loose `file:` ids |
+| keep-the-grid import | `AnalysisSettings.keep_grid`, Preferences › Analysis |
+
+Still open, in the order the plan recommends — but the DJ's answer decides:
+
+1. **Phase 6b — send a Mixxx list to a stick without importing it.** The one
+   visible action of the settled design that does not exist. The work is a
+   *foreign-track export* path: `export_tracks_to_device` and the USB writer
+   build the stick's database from a `master.db` snapshot, so a track rbxport
+   does not hold cannot be written at all today. Needed: a track source the
+   writer can be handed (audio path, metadata, an authored ANLZ, no library
+   row), the stick's own row ids assigned by the writer, and a decision on what
+   the stick records about the list's origin (see 3). Large: new export path,
+   not a flag on the old one.
+2. **Phase 4 — writeback** (play counts → ratings → cues → grid → gain). This
+   is the DJ's original "later" want: adjustments made in rbxport going back to
+   Mixxx. Needs the sidecar identity/merge-base (design §7), a three-way merge
+   per field, a conflict view, the Mixxx-closed guard and a backup. Also the
+   only thing that would make a two-way bind meaningful.
+3. **Read-back routing.** A stick written from a Mixxx list should read its
+   history/cues back into Mixxx. Depends on 1 (the stick must record which
+   lists are Mixxx's) and is close to 4.
+4. **Phase 0 — offsets.** Everything still ships at zero, tagged `[UNKNOWN]`.
+   Measuring needs a person at a scratch Mixxx profile (~15 min, recipe in
+   `docs/reference/mixxx-interop.md`); headless Mixxx will not scan or analyse.
+5. **Phase 5 — verify an export in Mixxx 2.5.6** (`/nix/store/0gf0wgwkfhr70z6slgazs6hl38kl8b44-mixxx-2.5.6/bin/mixxx`):
+   export a set to a stick, open it, check playlists, grids, cues, keys. Cheap,
+   mechanical, and the cheapest live probe of the offset question.
+6. **6a leftovers**: the pane orders by any column and virtualizes its rows
+   (done), the Sync Manager's Mixxx column is retired (done). Left: no
+   waveform/grid for a Mixxx row on the deck, and the pane's rows do not appear
+   in the Info panel by design.
+
 ## Phases
 
 ### Phase 0 — fixtures and evidence (small, blocking) — fixture done, offsets outstanding
@@ -446,7 +489,7 @@ playback position alignment. Anything Mixxx's PDB/ANLZ reader rejects is a
 compatibility bug worth fixing anyway, and it doubles as the cheapest live
 probe of the offset question.
 
-### Phase 6 — Mixxx as a browsing source (planned)
+### Phase 6 — Mixxx as a browsing source (6a done, 6b outstanding)
 
 The direction settled on after using the import: the Sync Manager is not
 where Mixxx belongs. An opened `mixxxdb.sqlite` should be a **source** on the
@@ -477,14 +520,82 @@ appropriate, rather than becoming an rbxport playlist. A true two-way *bind*
 it is Phase 4's writeback with a per-list origin record, and it should not be
 built until writeback is.
 
-What stands in the way, in order:
+Done as 6a: the `mixxx` rail section (after Preferences › Advanced turns
+Mixxx on and its library is read), the tree from `mixxx_library_at`, the pane
+`MixxxPane` over `mixxx_tracks`, and **Copy** — an import of one list with
+`at_root`, so the copy lands among the DJ's playlists with no folder and no
+link. **Send to a device** is 6b; nothing of it exists yet — the groundwork is
+the section below.
 
-- **The source itself.** `Source` in `src/lib/tree.ts` gains `mixxx`; the rail
-  gains an entry shown while the preference is on and a library is open; the
-  tree is the folders this plan already builds. The track list needs a view
-  over Mixxx rows the way `device_library` is one (paging, sorting, a row
-  DTO), not the library's own query paths. No waveform preview: there is no
-  ANLZ to draw, and drawing one on demand is the analysis Phase 3 gates.
+Several libraries, and a location that survives a restart: which libraries the
+section holds is `advanced.mixxxLibraries` in Preferences — paths, plus
+`"default"` for wherever Mixxx keeps its own — so a copy of Mixxx elsewhere
+(machine, stick, test install) is an entry like any other. A heading is one
+library: **Change…**, **Forget**, **Add library…**. A library that cannot be
+read keeps its heading and the reason, so it can be repaired or removed
+instead of becoming invisible. The `Mixxx` / `Mixxx Crates` folders still
+exist in the File menu's whole-library import and not in a copy.
+
+### 6b groundwork: what the writer already does, and what it does not
+
+Read before writing any of it:
+
+- The stick writer's unit of work is `rbl_export::SourceTrack`
+  (`crates/rbl-export/src/lib.rs:210`). It already carries everything a
+  foreign track needs: `source_path`, the metadata fields, `cues:
+  Option<Vec<ExportCue>>` and `analysis: Vec<(String, Vec<u8>)>` — the ANLZ
+  bytes to copy — and `id: u64`, documented as "`djmdContent.ID`, or 0 for a
+  file that is not in the library".
+- What blocks a foreign track is only the selection step:
+  `export_tracks_to_device` (`src-tauri/src/commands.rs:1823`) parses its ids
+  as `u64` (`filter_map(|t| t.parse().ok())`), so a `file:` id is silently
+  dropped, and `ExportSelection::from_sources` builds `SourceTrack`s from
+  `rbl_index::Library` rows. So "Export Track" of an Explorer loose file does
+  not work either — this is one gap, not two.
+- Authoring ANLZ from a grid already exists on the import side:
+  `rbl_export::import_grid` writes a grid into the library's ANLZ, and the
+  keep-grid import (`AnalysisSettings.keep_grid`) rebuilds a waveform around
+  an existing grid. Authoring has to run the other way: ExportCue list +
+  beat grid in memory → PCO2/PCOB bytes.
+
+The work, in order:
+
+1. **A foreign track in a selection.** Give `ExportSelection` a way to take
+   `Vec<ForeignTrack>` (path, Mixxx metadata, cues, grid) next to the library
+   ids, each becoming a `SourceTrack` with `id: 0`, `analysis` held in memory,
+   and its own `device` identity rule. `keep_unlisted` already covers "the
+   stick holds these as well as its playlists".
+2. **Ids that name a file.** `export_tracks_to_device` accepts `file:<path>`
+   ids and turns them into 1's foreign tracks (metadata read from the file's
+   tags, as `loose_row` does for the Explorer), so the existing Export Track
+   and drop-on-a-stick paths start working for loose files too.
+3. **Mixxx's analysis onto the stick.** From the Mixxx library: grid from the
+   beats blob, cues from `cues` (types 1/2/4 only, as the import), positions in
+   the units of `docs/reference/mixxx-interop.md`, authored into ANLZ. Offsets
+   apply here exactly as they do on import.
+4. **Origin on the stick.** The DJ decided a stick written from a Mixxx list
+   records that origin now, so read-back can land in Mixxx later without a
+   re-export. The stick already carries rbxport's own manifest
+   (`rbl_export::Manifest`) — the natural home: per playlist, the Mixxx
+   library's identity (path-independent fingerprint, as `db_id` is for
+   libraries) and the Mixxx playlist/crate id. Read-back then asks "who wrote
+   this list", not "what does this stick hold".
+5. **The pane's action.** "Send to a device" on a list (a menu of connected
+   devices) and a drag of a *list* node onto a stick, both over 4.
+
+Not part of it: importing the tracks into `master.db` (the point of the
+action is that they stay Mixxx's), and paging/sorting in the pane (done).
+
+What 6b still needs:
+
+- ~~The source itself~~ — done. The pane reads through `mixxx_tracks`; paging
+  and sorting are Mixxx's own order for now, and there is still no waveform
+  preview (there is no ANLZ to draw). Rows select, show their facts in the
+  pane's own column, and load onto a deck through a loose `file:` id
+  (`src/lib/mixxxRow.ts`), so playing a Mixxx track needed nothing in the
+  backend. They drag too, and as loose files they take every drop that already
+  takes one: a deck plays the file, a playlist imports then adds it, a stick
+  copies it. Mixxx's grid on the deck's waveform is still open.
 - **Foreign-track device export.** `export_tracks_to_device` takes library
   ids and the USB writer builds its database from a `master.db` snapshot, so
   a track rbxport does not hold cannot be written today. The missing piece is
@@ -495,7 +606,10 @@ What stands in the way, in order:
 - **Read-back routing.** When a stick's history or cues come back, the list
   the stick's playlist came from decides where they go. Nothing does that
   today, and it needs the stick to record which lists are Mixxx's (the stick's
-  own database can say so) rather than a sidecar in the DJ's library.
+  own database can say so) rather than a sidecar in the DJ's library. The DJ
+  has decided a stick written from a Mixxx list **does** record that origin
+  from the start, so read-back can be added later without a re-export; the
+  record's shape is part of 6b's work.
 
 ## Validation
 
