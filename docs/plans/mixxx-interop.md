@@ -446,6 +446,54 @@ playback position alignment. Anything Mixxx's PDB/ANLZ reader rejects is a
 compatibility bug worth fixing anyway, and it doubles as the cheapest live
 probe of the offset question.
 
+### Phase 6 — Mixxx as a browsing source, and lists bound to a device (planned)
+
+The direction the product owner settled on after using the import: the Sync
+Manager is not where Mixxx belongs. An opened `mixxxdb.sqlite` should be a
+**source** on the main window's rail, beside Playlists / Explorer / Devices,
+with Mixxx's own lists browsable there and two things you can do with one:
+
+1. **Copy it into rbxport's Playlists** — the import that exists, one list at
+   a time, with "keep the beat grid" offered as it is in the Analysis dialog
+   (off: rbxport re-analyses and the copy is rbxport's own; on: Mixxx's grid
+   and cues come with it and are not retimed).
+2. **Bind it to a list on a device** — the stick's list is that Mixxx list,
+   written from Mixxx's rows at every sync. Nothing about the tracks enters
+   rbxport's library, and nothing of rbxport's analysis reaches the stick:
+   the audio is copied, the beat grid and cues are authored from Mixxx's
+   blobs, and the waveform is the only thing rbxport computes. This is the
+   use of the keep-grid analysis mode that Phase 3 built.
+
+What stands in its way, in order:
+
+- **The source itself.** `Source` in `src/lib/tree.ts` gains `mixxx`; the rail
+  gains an entry shown while the preference is on and a library is open; the
+  tree is the two folders this plan already builds. The track list needs a
+  view over Mixxx rows the way `device_library` is one (paging, sorting, a row
+  DTO), not the library's own query paths. No waveform preview: there is no
+  ANLZ to draw, and drawing one on demand is the analysis Phase 3 already
+  gates.
+- **Foreign-track device export.** `export_tracks_to_device` takes library
+  ids and the USB writer builds its database from a `master.db` snapshot, so
+  a track rbxport does not hold cannot be written today. The missing piece is
+  a track source the writer can be given: audio path, metadata, an authored
+  ANLZ and no library row. That is the bulk of the phase — a new export path,
+  not a flag on the old one.
+- **The binding record.** Which device list is which Mixxx list, kept where
+  the other sync state already lives (`dirs::data_dir()/rbxport/…`), keyed by
+  the volume id the device watcher reports plus the Mixxx playlist id, so a
+  renamed list follows and a re-created list does not. Never a new table in
+  `master.db`.
+- **What a bound list does on a device.** The stick's database carries the
+  list as its own playlist (its name Mixxx's, prefixed or not is a product
+  question), rebuilt on each sync from Mixxx. Tracks removed from the Mixxx
+  list are removed from the stick unless the stick's cleanup preference says
+  otherwise, exactly as an rbxport playlist's removals are.
+
+Open with it: does the copied list land under the Playlists root or under a
+"Mixxx" folder (decision 2 above), and is a bound device list shown in the
+rail under Devices or in the Mixxx source beside its source list?
+
 ## Validation
 
 - Fixtures per phase, `RB_LITE_TEST=1`, temporary libraries only. The
