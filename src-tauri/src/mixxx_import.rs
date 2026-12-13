@@ -13,7 +13,9 @@ use rbl_db::importer::import_with_grids;
 use rbl_mixxx::{Library as MixxxLibrary, MixxxError};
 use tauri::State;
 
-use crate::dto::{ExportProgressDto, ImportedTrackDto, MixxxLibraryDto, TreeNodeDto, XmlImportReportDto};
+use crate::dto::{
+    ExportProgressDto, ImportedTrackDto, MixxxLibraryDto, MixxxTrackDto, TreeNodeDto, XmlImportReportDto,
+};
 use crate::state::AppState;
 use crate::commands::{blocking, write_error};
 use crate::{AppError, AppResult, ErrorKind};
@@ -116,6 +118,76 @@ pub async fn mixxx_library_at(state: State<'_, Arc<AppState>>, path: String) -> 
     .await
 }
 
+/// The tracks of one Mixxx list — a playlist, a crate, or the folder over
+/// either — in the order Mixxx keeps them. Nothing is written.
+///
+/// The rows are Mixxx's, not the library's: a DJ browses them here when the
+/// files are another machine's, which is why a file that is not on this
+/// machine is a `missing` row rather than no row.
+#[tauri::command]
+pub async fn mixxx_tracks(path: String, list: String) -> AppResult<Vec<MixxxTrackDto>> {
+    blocking("mixxx_tracks", move || {
+        let library = MixxxLibrary::open(&path).map_err(|error| mixxx_error(&error))?;
+        let ids = list_members(&library, &list)?;
+        let rows = library.tracks(&ids).map_err(|error| mixxx_error(&error))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| MixxxTrackDto {
+                key: row.key_name(),
+                id: row.id,
+                title: row.title,
+                artist: row.artist,
+                album: row.album,
+                bpm: row.bpm,
+                length_ms: length_ms(row.duration_secs),
+                missing: !std::path::Path::new(&row.location).is_file(),
+                path: row.location,
+            })
+            .collect())
+    })
+    .await
+}
+
+/// A Mixxx length, which is a number of seconds, in milliseconds.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a length is a positive number of seconds; the clamp keeps it in u32's range"
+)]
+fn length_ms(seconds: f64) -> u32 {
+    (seconds.max(0.0) * 1000.0).round().min(f64::from(u32::MAX)) as u32
+}
+
+/// The track ids a tree id names: one list's members, or every member of the
+/// folder over one kind of list, each track once.
+fn list_members(library: &MixxxLibrary, list: &str) -> AppResult<Vec<i64>> {
+    // `lists` are playlist or crate ids, all of one kind; `None` is a tree id
+    // that names no list at all.
+    let families: Option<(Vec<i64>, bool)> = match list {
+        FOLDER_PLAYLISTS => Some((library.playlists().map_err(|error| mixxx_error(&error))?.iter().map(|row| row.id).collect(), true)),
+        FOLDER_CRATES => Some((library.crates().map_err(|error| mixxx_error(&error))?.iter().map(|row| row.id).collect(), false)),
+        _ => list
+            .strip_prefix("mixxx:p:")
+            .and_then(|id| id.parse().ok())
+            .map(|id| (vec![id], true))
+            .or_else(|| list.strip_prefix("mixxx:c:").and_then(|id| id.parse().ok()).map(|id| (vec![id], false))),
+    };
+    let Some((lists, is_playlist)) = families else {
+        return Err(AppError::new(ErrorKind::Malformed, "That is not a list in the Mixxx library."));
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for id in lists {
+        let tracks = if is_playlist { library.playlist_tracks(id) } else { library.crate_tracks(id) };
+        for track in tracks.map_err(|error| mixxx_error(&error))? {
+            if seen.insert(track) {
+                out.push(track);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The ids [`mixxx_library_at`] gives the folder over the playlists.
 const FOLDER_PLAYLISTS: &str = "mixxx:folder:playlists";
 /// The same for the folder over the crates.
@@ -176,6 +248,7 @@ pub async fn import_mixxx<R: tauri::Runtime>(
     path: String,
     ids: Vec<String>,
     replace: Option<bool>,
+    at_root: Option<bool>,
 ) -> AppResult<XmlImportReportDto> {
     let Chosen { playlists, crates } = chosen(&ids);
     let (state_for_reload, writing) = (Arc::clone(&state), Arc::clone(&state));
@@ -183,8 +256,11 @@ pub async fn import_mixxx<R: tauri::Runtime>(
     let path_for_progress = path.clone();
     let (report, changed_playlists) = blocking("import_mixxx", move || {
         let mixxx = MixxxLibrary::open(&path).map_err(|error| mixxx_error(&error))?;
-        let collection = rbl_mixxx::collection(&mixxx, playlists.as_deref(), crates.as_deref())
-            .map_err(|error| mixxx_error(&error))?;
+        // A copy from the source pane severs the link, so it lands among the
+        // DJ's own playlists; the Sync Manager's import keeps the folder over
+        // each kind of list.
+        let build = if at_root.unwrap_or(false) { rbl_mixxx::collection_at_root } else { rbl_mixxx::collection };
+        let collection = build(&mixxx, playlists.as_deref(), crates.as_deref()).map_err(|error| mixxx_error(&error))?;
         if collection.is_empty() {
             return Err(AppError::new(ErrorKind::Malformed, "That Mixxx library holds nothing to import."));
         }

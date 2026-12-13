@@ -13,7 +13,7 @@ import { useState, type CSSProperties, type SVGProps } from "react";
 import type { Source } from "@/lib/tree";
 
 import { ContextMenu } from "@/components/ContextMenu";
-import { DeviceIcon, ExplorerIcon, FolderIcon, HistoryIcon, ListIcon, SyncIcon } from "@/components/icons";
+import { DeviceIcon, ExplorerIcon, FolderIcon, HistoryIcon, ListIcon, MixxxIcon, SyncIcon } from "@/components/icons";
 import { shortcutMenu } from "@/lib/contextMenus";
 import { BROWSE_ICON_SIZES } from "@/lib/preferences";
 import { usePreferences, useTooltip } from "@/store/usePreferences";
@@ -23,6 +23,8 @@ const SOURCES: ReadonlyArray<{
   id: Source;
   label: string;
   Icon: (props: SVGProps<SVGSVGElement>) => React.ReactElement;
+  /** Shown only when it has something behind it; see `mixxx` below. */
+  optional?: true;
 }> = [
   // rekordbox 7.2.11's rail, read off its tooltips on 2026-09-18 [OBS]:
   // Collection, Playlists, Related Track List, Hot Cue Bank List, Apple
@@ -32,6 +34,11 @@ const SOURCES: ReadonlyArray<{
   // built, and Collection is All Tracks at the top of the tree; the rest
   // keep rekordbox's order. Related Tracks is hidden until finished.
   { id: "playlists", label: "Playlists", Icon: FolderIcon },
+  // Not rekordbox's: another library, opened from File › Import Mixxx
+  // Library… and listed here beside this one while it is open. Shown only
+  // when Preferences › Advanced turns Mixxx on, so the rail of someone who
+  // has never run Mixxx keeps rekordbox's own six.
+  { id: "mixxx", label: "Mixxx", Icon: MixxxIcon, optional: true },
   { id: "explorer", label: "Explorer", Icon: ExplorerIcon },
   { id: "devices", label: "Devices", Icon: DeviceIcon },
   { id: "histories", label: "Histories", Icon: HistoryIcon },
@@ -48,6 +55,12 @@ export interface SourceRailProps {
   onSelect: (source: Source) => void;
   /** Sources with nothing in them, shown but dimmed rather than hidden. */
   empty?: ReadonlySet<Source>;
+  /**
+   * Whether a Mixxx library is open. Mixxx is not one of rekordbox's
+   * sections — it is another library, listed beside this one while its
+   * database is being read — so its button is there only when it is.
+   */
+  mixxx?: boolean;
   /**
    * Opens the Sync Manager. rekordbox keeps its ⟳ at the foot of this rail,
    * away from the sections above, and so does this; it is the only way in,
@@ -71,7 +84,7 @@ export interface SourceRailProps {
 }
 
 export function SourceRail({
-  selected, onSelect, empty, onOpenSync, shortcuts = [], onOpenShortcut, onDeleteShortcut,
+  selected, onSelect, empty, mixxx = false, onOpenSync, shortcuts = [], onOpenShortcut, onDeleteShortcut,
 }: SourceRailProps) {
   const tip = useTooltip();
   const iconSize = usePreferences().view.browseIconSize;
@@ -83,7 +96,7 @@ export function SourceRail({
       style={{ "--rail-icon-size": `${iconSize}px` } as CSSProperties}
     >
       <div className={styles.sources} role="tablist" aria-label="Library sources" aria-orientation="vertical">
-        {SOURCES.map(({ id, label, Icon }) => (
+        {SOURCES.filter((source) => !source.optional || mixxx || selected === source.id).map(({ id, label, Icon }) => (
           <button
             key={id}
             type="button"

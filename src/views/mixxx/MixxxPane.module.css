@@ -1,0 +1,101 @@
+/* The Mixxx source pane: a list's own tracks, read from Mixxx's database.
+   Sized from the track table it stands in for (row pitch --s-row-height,
+   the panel colour), since rekordbox has no such section to measure. */
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--c-black);
+  color: var(--c-text);
+  font-size: var(--f-size-device);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex: none;
+  height: var(--s-row-height);
+  padding: 0 8px 0 12px;
+  background: var(--c-panel);
+  border-bottom: 1px solid var(--c-raised);
+}
+
+.name {
+  margin: 0;
+  font-size: inherit;
+  font-weight: bold;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.count {
+  flex: 1;
+  color: var(--c-text-dim);
+  font-size: var(--f-size-xs);
+  white-space: nowrap;
+}
+
+.copy {
+  align-self: center;
+  flex: none;
+  height: 18px;
+  padding: 0 10px;
+  border: 1px solid var(--c-raised);
+  background: var(--c-raised);
+  color: var(--c-text);
+  font: inherit;
+  font-size: var(--f-size-xs);
+  cursor: default;
+}
+.copy:disabled { color: var(--c-text-dim); }
+
+.table {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 44px minmax(120px, 2fr) minmax(80px, 1.4fr) minmax(80px, 1.4fr) 60px 44px 48px;
+  align-items: center;
+  gap: 8px;
+  height: var(--s-row-height);
+  padding: 0 10px 0 12px;
+  font-size: var(--f-size-xs);
+}
+
+.row:not([data-head]) { border-bottom: 1px solid var(--c-black); }
+.row[data-head] { color: var(--c-text-dim); font-weight: bold; }
+
+.row > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.title { font-weight: bold; }
+.number { text-align: right; }
+
+/* A file another machine holds: the row is still the list's own, and worth
+   seeing — a copy of this list is what brings it over. */
+.row[data-missing] > span { color: var(--c-text-dim); }
+
+.failure,
+.empty {
+  margin: 8px 12px;
+  color: var(--c-text-dim);
+}
+.failure { color: var(--c-warn, #f5a623); }
+
+.intro {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+}
+.intro p { margin: 0 0 10px; max-width: 60ch; }
+.where { color: var(--c-text-dim); font-size: var(--f-size-xs); word-break: break-all; }

@@ -362,6 +362,17 @@ export const RecordIcon = (props: IconProps) => (
   </svg>
 );
 
+/**
+ * The Mixxx source: two platters, drawn the way Mixxx's own logo reads at
+ * rail size — a record either side of a stylus. Its own icon rather than a
+ * playlist's, because the section is another library, not a list.
+ */
+export const MixxxIcon = (props: IconProps) => (
+  <svg viewBox="0 0 16 14" aria-hidden focusable="false" {...props}>
+    <circle cx="4.4" cy="7" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.3"/> <circle cx="11.6" cy="7" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.3"/> <circle cx="4.4" cy="7" r="0.9" fill="currentColor"/> <circle cx="11.6" cy="7" r="0.9" fill="currentColor"/>
+  </svg>
+);
+
 export const ReloadIcon = (props: IconProps) => (
   <svg viewBox="0 0 12 15" aria-hidden focusable="false" {...props}>
     <path d="M9.6 4.2A4.6 4.6 0 0 0 2 5.6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/> <path d="M2.4 9.8A4.6 4.6 0 0 0 10 8.4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/> <path d="M8.2 1.2 10.2 4.4 6.6 4.6z" fill="currentColor"/> <path d="M3.8 13.8 1.8 10.6 5.4 10.4z" fill="currentColor"/>

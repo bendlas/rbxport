@@ -171,7 +171,13 @@ export interface TreeNode {
      * OneLibrary), its All Tracks and Playlists headings, and its folders
      * and playlists.
      */
-    | "deviceLibrary" | "deviceAllTracks" | "devicePlaylists" | "deviceFolder" | "devicePlaylist";
+    | "deviceLibrary" | "deviceAllTracks" | "devicePlaylists" | "deviceFolder" | "devicePlaylist"
+    /**
+     * The Mixxx source: its heading, the folder over one kind of its list,
+     * and a playlist or crate. None of them is a library row — the pane beside
+     * the tree lists Mixxx's own tracks and copies a list in.
+     */
+    | "mixxxLibrary" | "mixxxFolder" | "mixxxPlaylist";
   depth: number;
   /** Undefined for leaves. */
   expanded?: boolean;
@@ -578,7 +584,18 @@ export interface Backend {
    * beat grids, cues, keys, ratings and colours. An empty selection imports
    * the whole collection.
    */
-  importMixxx(path: string, ids: readonly string[], confirmReplace: ConfirmReplace): Promise<XmlImportReport | null>;
+  importMixxx(
+    path: string,
+    ids: readonly string[],
+    confirmReplace: ConfirmReplace,
+    /** Copy the lists among the DJ's own playlists, keeping no folder and no link. */
+    atRoot?: boolean,
+  ): Promise<XmlImportReport | null>;
+  /**
+   * The tracks of one Mixxx list — `mixxx:p:<id>`, `mixxx:c:<id>` or a
+   * folder's id — in Mixxx's own order. Nothing is written.
+   */
+  mixxxTracks(path: string, list: string): Promise<MixxxTrack[]>;
   /**
    * Writes the collection as rekordbox's XML where the platform's save
    * dialog says; resolves to how many tracks, or null when cancelled.
@@ -1981,6 +1998,23 @@ export interface MixxxLibrary {
   tree: TreeNode[];
   /** How many tracks the collection holds. */
   tracks: number;
+}
+
+/** One row of a Mixxx list, as the Mixxx source pane lists it. */
+export interface MixxxTrack {
+  /** `library.id` in Mixxx's database. */
+  id: number;
+  title: string;
+  artist: string;
+  album: string;
+  /** Mixxx's analysed tempo, before any grid an import would apply. */
+  bpm: number | null;
+  /** The key in rekordbox's spelling. */
+  key: string | null;
+  lengthMs: number;
+  path: string;
+  /** The file is not where Mixxx says it is: another machine's library, or a drive that is out. */
+  missing: boolean;
 }
 
 export interface XmlImportReport {

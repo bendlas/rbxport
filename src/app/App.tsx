@@ -5,7 +5,7 @@ import { ConfirmHost } from "@/components/ConfirmDialog";
 import type { ColorOwner } from "@/store/useColorNames";
 import type { DuplicateAnswer } from "@/components/DuplicateTracksDialog";
 import { dropFolders, type FolderClashAnswer } from "@/lib/folderDrop";
-import { importCollection } from "@/lib/xmlImport";
+import { askToReplaceLists, importCollection, importSummary } from "@/lib/xmlImport";
 import { JobQueue, slices, type JobView } from "@/lib/jobQueue";
 import { importInSlices, removeInSlices } from "@/lib/bulkJobs";
 import { INITIAL_SYNC, deckStartedPlaying, isFollowing, masterOutputOnAir, pressMaster, selectSyncMaster, toggleBeatSync, type MasterPlayback, type SyncState } from "@/lib/syncMaster";
@@ -33,13 +33,23 @@ import type { TrackSearchField } from "@/lib/search";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { droppedFilePaths, getBackend, rememberDroppedFileLocations, subscribeNativeFileDrops } from "@/ipc/client";
 import type {
-  Backend, DeckId, DeckTick, Device, ImportReport, LibraryProblem, LibrarySummary, RowDto, SortColumn, TrackField, TreeNode, ViewSpec,
+  Backend, DeckId, DeckTick, Device, ImportReport, LibraryProblem, LibrarySummary, MixxxLibrary, RowDto, SortColumn, TrackField,
+  TreeNode, ViewSpec,
 } from "@/ipc/types";
 import { TREE_ROOT } from "@/ipc/types";
 import { TrackTable, type TrackDrag } from "@/views/browser/TrackTable";
 import { watchDetailWaveforms } from "@/lib/detailWaveformCache";
 import { clearWaveformPreviewCache } from "@/views/browser/WaveformPreview";
 import { TreeView } from "@/views/tree/TreeView";
+import { MixxxPane } from "@/views/mixxx/MixxxPane";
+
+/** The Mixxx source's heading in the tree, the row the rail jumps to. */
+const MIXXX_SOURCE = "mixxx";
+
+/** Whether `kind` is one of the Mixxx source's: its heading, a folder or a list. */
+function isMixxxKind(kind: TreeNode["kind"]): boolean {
+  return kind === "mixxxLibrary" || kind === "mixxxFolder" || kind === "mixxxPlaylist";
+}
 import { ConnectedTopBar } from "@/views/topbar/TopBar";
 import { StatusBar } from "@/views/statusbar/StatusBar";
 import { LinkDeckStrip } from "@/views/statusbar/LinkDeckStrip";
@@ -548,6 +558,13 @@ function AppBody() {
       if (!opened) setSyncOpen(true);
     });
   }, []);
+  /**
+   * The Mixxx library the rail's Mixxx section shows, when Preferences ›
+   * Advanced has Mixxx on and there is one to read. Opening it writes
+   * nothing: the section browses Mixxx's own lists and copies one in when the
+   * DJ asks.
+   */
+  const [mixxx, setMixxx] = useState<MixxxLibrary | null>(null);
   const { reportOpen, openReport, closeReport } = useReportWindow();
   // The Log window, the same way again: clicking the status bar's message
   // opens it, or brings the open one to the front.
@@ -560,6 +577,33 @@ function AppBody() {
     void getBackend().then(backend => backend.openUrl("https://www.paypal.com/donate/?hosted_button_id=H6GGU8PHP8CJE")).catch(() => {});
   }, []);
   const { view: viewPrefs, advanced: advancedPrefs, analysis: analysisPrefs } = prefs.preferences;
+  /**
+   * Mixxx's own library, read when Preferences › Advanced has Mixxx on: the
+   * rail then carries its section beside the playlists. Nothing is written
+   * and nothing is imported; a library that cannot be read leaves the
+   * section away rather than failing the app at startup.
+   */
+  useEffect(() => {
+    if (!advancedPrefs.mixxxIntegration) {
+      setMixxx(null);
+      return;
+    }
+    let live = true;
+    void (async () => {
+      try {
+        const backend = await getBackend();
+        const known = await backend.mixxxDefaultLibrary();
+        if (!known) return;
+        const library = await backend.mixxxLibraryAt(known);
+        if (live) setMixxx(library);
+      } catch {
+        // Said when the DJ opens it from the menu, where they asked for it.
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [advancedPrefs.mixxxIntegration]);
   // Every write path reads this one flag: rekordbox holding the database,
   // or Library Protection in Preferences, refuse the same way.
   const backupJob = useBackupProgress();
@@ -2640,27 +2684,53 @@ function AppBody() {
     });
   }, [t, analysisPrefs.auto, analysis, refreshPlaylistTree]);
 
-  // File > Import Mixxx Library: the Sync Manager opens on its Mixxx column,
-  // which reads the library and imports the ticked lists with their grids and
-  // cues. A library chosen here is remembered by the backend, so the manager
-  // window — which cannot be handed one — opens the same library; with none of
-  // Mixxx's own on this machine the choice is made here, before it opens.
+  // File > Import Mixxx Library: the library opens as a source of its own on
+  // the rail, where its playlists and crates are browsed and copied in one at
+  // a time. The backend remembers the file it opened, so a second window —
+  // the Sync Manager's column — reads the same library.
   const importMixxxFromMenu = useCallback(async () => {
     report("Opening the Mixxx library…");
     try {
       const backend = await getBackend();
       const known = await backend.mixxxDefaultLibrary();
-      if (!known && !(await backend.chooseMixxxLibrary())) {
+      const library = known ? await backend.mixxxLibraryAt(known) : await backend.chooseMixxxLibrary();
+      if (library === null) {
         setNote(null);
         return;
       }
-      const opened = await backend.openSyncWindow().catch(() => false);
-      if (!opened) setSyncOpen(true);
+      setMixxx(library);
+      setSelectedNode({ id: MIXXX_SOURCE, name: "Mixxx", kind: "mixxxLibrary", depth: 0, expanded: true });
       setNote(null);
     } catch (e) {
       refuse(e instanceof Error ? e.message : "That Mixxx library could not be read.");
     }
   }, [report, refuse]);
+
+  /**
+   * Copies one Mixxx list into the playlists. The copy keeps no link back to
+   * Mixxx — it is an rbxport playlist from then on — so it lands among the
+   * DJ's own lists rather than in a folder of Mixxx's.
+   */
+  const [mixxxCopying, setMixxxCopying] = useState(false);
+  const copyMixxxList = useCallback(async (node: TreeNode) => {
+    if (mixxx === null) return;
+    setMixxxCopying(true);
+    report(`Copying ${node.name} from Mixxx…`);
+    try {
+      const backend = await getBackend();
+      const imported = await backend.importMixxx(mixxx.path, [node.id], () => askToReplaceLists(backend, t), true);
+      if (imported === null) {
+        setNote(null);
+        return;
+      }
+      await refreshPlaylistTree(backend);
+      report(importSummary(imported));
+    } catch (e) {
+      refuse(e instanceof Error ? e.message : "That Mixxx list could not be copied.");
+    } finally {
+      setMixxxCopying(false);
+    }
+  }, [mixxx, t, report, refuse, refreshPlaylistTree]);
 
   const exportXmlFromMenu = useCallback(async () => {
     report("Choosing where to write the XML…");
@@ -3055,6 +3125,23 @@ function AppBody() {
 
   // Devices join the tree as nodes so the Devices section renders through the
   // same path as every other section, and the Explorer's folders after them.
+  // Mixxx's lists as tree rows: its heading, the folder over one kind of
+  // list, and the lists themselves, one level deeper than Mixxx numbers
+  // them so they sit under the heading.
+  const mixxxNodes = useMemo<TreeNode[]>(
+    () =>
+      mixxx === null
+        ? []
+        : [
+            { id: MIXXX_SOURCE, name: "Mixxx", kind: "mixxxLibrary", depth: 0, expanded: true },
+            ...mixxx.tree.map((node): TreeNode => ({
+              ...node,
+              kind: node.kind === "folder" ? "mixxxFolder" : "mixxxPlaylist",
+              depth: node.depth + 1,
+            })),
+          ],
+    [mixxx],
+  );
   const explorer = useExplorer();
   // View › Layout in Preferences decides whether All Tracks heads the
   // playlists and whether the Explorer is there at all; the rail dims a
@@ -3064,8 +3151,9 @@ function AppBody() {
       ...(viewPrefs.allTracks ? tree : tree.filter((node) => node.kind !== "allTracks")),
       ...deviceLibraries.nodes,
       ...(viewPrefs.explorer ? explorer.nodes : []),
+      ...mixxxNodes,
     ],
-    [tree, deviceLibraries.nodes, explorer.nodes, viewPrefs.allTracks, viewPrefs.explorer],
+    [tree, deviceLibraries.nodes, explorer.nodes, viewPrefs.allTracks, viewPrefs.explorer, mixxxNodes],
   );
   // A lazy row was opened: a stick reads its libraries, a folder on disk
   // its subfolders.
@@ -3817,6 +3905,7 @@ function AppBody() {
           initialExpansion={restored.treeExpansion}
           onExpansionChange={setTreeExpansion}
           showCounts={viewPrefs.playlistCounts}
+          hasMixxx={mixxx !== null}
           onOpenSync={openSyncManager}
           onCreateSmartPlaylist={createSmartPlaylistIn}
           onEditSmartPlaylist={editSmartPlaylist}
@@ -3844,7 +3933,16 @@ function AppBody() {
           aria-label="Resize the library tree"
           aria-valuenow={treeWidth}
         />
-        {selectedDevice ? (
+        {selectedNode !== null && isMixxxKind(selectedNode.kind) ? (
+          <MixxxPane
+            path={mixxx?.path ?? ""}
+            library={mixxx === null ? undefined : { tracks: mixxx.tracks, schemaVersion: mixxx.schemaVersion }}
+            node={selectedNode}
+            onCopy={(node) => { void copyMixxxList(node); }}
+            copying={mixxxCopying}
+            readOnly={readOnly}
+          />
+        ) : selectedDevice ? (
           <Suspense fallback={<div aria-hidden />}><DevicePanel
             device={selectedDevice}
             playlists={tree}

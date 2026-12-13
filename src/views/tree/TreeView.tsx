@@ -147,7 +147,8 @@ const Row = memo(function Row({
   const historyFolder = node.kind === "history" && (branch || node.expanded !== undefined);
   const Icon =
     node.kind === "folder" || node.kind === "directory" || historyFolder ||
-    node.kind === "devicePlaylists" || node.kind === "deviceFolder"
+    node.kind === "devicePlaylists" || node.kind === "deviceFolder" ||
+    node.kind === "mixxxFolder" || node.kind === "mixxxLibrary"
       ? FolderIcon
       : node.kind === "history"
         ? HistoryIcon
@@ -458,6 +459,8 @@ export interface TreeViewProps {
   onExpansionChange?: (expansion: TreeExpansion) => void;
   /** Opens the Sync Manager from the foot of the rail. */
   onOpenSync?: () => void;
+  /** A Mixxx library is open, so the rail carries its section. */
+  hasMixxx?: boolean;
   /** Create New Intelligent Playlist under the node, and Edit the Intelligent Playlist. */
   onCreateSmartPlaylist?: (parent: TreeNode, onCreated?: (created: TreeNode) => void) => void;
   onEditSmartPlaylist?: (node: TreeNode) => void;
@@ -495,7 +498,7 @@ export const TreeView = memo(function TreeView({
   onDropFiles, onExport, exportDevices, onExportFile, onImportFolderPlaylist,
   draggingToDevice = false, onDropTracksOnDevice,
   onCreatePlaylist, onCreateFolder, onDeleteNode, onRenameNode, onMoveNode, readOnly = false,
-  onExpand, showCounts = false, onOpenSync,
+  onExpand, showCounts = false, onOpenSync, hasMixxx = false,
   initialExpansion, onExpansionChange,
   onCreateSmartPlaylist, onEditSmartPlaylist, onAddArtwork, onAddToShortcut, onSortItems,
   railShortcuts, onOpenShortcut, onDeleteShortcut,
@@ -808,6 +811,7 @@ export const TreeView = memo(function TreeView({
       <SourceRail
         selected={source}
         onSelect={jumpTo}
+        mixxx={hasMixxx}
         empty={empty}
         onOpenSync={onOpenSync}
         shortcuts={railShortcuts}

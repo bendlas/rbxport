@@ -285,3 +285,28 @@ files.
   import rather than a box to tick.
 - Whether `datetime_added` can be honoured on import, or whether a new row is
   always "added now".
+
+## The source pane
+
+An opened `mixxxdb.sqlite` is a **source** on the main window's rail (`mixxx`),
+shown while Preferences › Advanced › Mixxx is on. Two commands carry it:
+
+- `mixxx_library_at(path)` — `MixxxLibraryDto`: the schema version, the
+  collection's size, and the tree (`mixxxLibrary` → `mixxxFolder` →
+  `mixxxPlaylist`, ids `mixxx:folder:<kind>`, `mixxx:p:<id>`, `mixxx:c:<id>`).
+  It also remembers `path` in `AppState.mixxx_library`, which is how the Sync
+  Manager's window, unable to be handed one, opens the same file.
+- `mixxx_tracks(path, list)` — `MixxxTrackDto[]` in Mixxx's own order, the
+  same rows the importer would read (`playlist_tracks` / `crate_tracks`, a
+  folder being the concatenation of its kind). A file that is not on this
+  machine is a row with `missing: true`, not a missing row: another machine's
+  library is the case the pane exists for.
+
+`import_mixxx` takes `atRoot`. With it the collection is built by
+`rbl_mixxx::collection_at_root`, which puts the playlists and crates at the
+top level with no `Mixxx` / `Mixxx Crates` folders — a copy severs its link to
+Mixxx, so nothing about where it came from is kept. Without it, the Sync
+Manager's import keeps the two folders.
+
+Removing a list is not offered: the pane browses and copies. Writeback to
+Mixxx is a later phase (`docs/plans/mixxx-interop.md`).

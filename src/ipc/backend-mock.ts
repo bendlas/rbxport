@@ -3594,6 +3594,7 @@ export function createMockBackend(options: MockOptions = {}): Backend {
       ],
     }),
     importMixxx: (_path, ids) => wait({ imported: ids.length, existing: 0, skipped: [], playlists: ids.length, cues: 0, tracks: [] }),
+    mixxxTracks: () => wait([]),
     itunesDefaultLibrary: () => wait({
       path: "/Users/dj/Music/Music/Library.xml",
       tree: [

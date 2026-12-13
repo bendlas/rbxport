@@ -446,7 +446,7 @@ playback position alignment. Anything Mixxx's PDB/ANLZ reader rejects is a
 compatibility bug worth fixing anyway, and it doubles as the cheapest live
 probe of the offset question.
 
-### Phase 6 — Mixxx as a browsing source (planned)
+### Phase 6 — Mixxx as a browsing source (6a done, 6b outstanding)
 
 The direction settled on after using the import: the Sync Manager is not
 where Mixxx belongs. An opened `mixxxdb.sqlite` should be a **source** on the
@@ -477,14 +477,18 @@ appropriate, rather than becoming an rbxport playlist. A true two-way *bind*
 it is Phase 4's writeback with a per-list origin record, and it should not be
 built until writeback is.
 
-What stands in the way, in order:
+Done as 6a: the `mixxx` rail section (after Preferences › Advanced turns
+Mixxx on and its library is read), the tree from `mixxx_library_at`, the pane
+`MixxxPane` over `mixxx_tracks`, and **Copy** — an import of one list with
+`at_root`, so the copy lands among the DJ's playlists with no folder and no
+link. The heading opens a short explanation rather than a list. **Send to a
+device** is 6b; nothing of it exists yet.
 
-- **The source itself.** `Source` in `src/lib/tree.ts` gains `mixxx`; the rail
-  gains an entry shown while the preference is on and a library is open; the
-  tree is the folders this plan already builds. The track list needs a view
-  over Mixxx rows the way `device_library` is one (paging, sorting, a row
-  DTO), not the library's own query paths. No waveform preview: there is no
-  ANLZ to draw, and drawing one on demand is the analysis Phase 3 gates.
+What 6b still needs:
+
+- ~~The source itself~~ — done. The pane reads through `mixxx_tracks`; paging
+  and sorting are Mixxx's own order for now, and there is still no waveform
+  preview (there is no ANLZ to draw).
 - **Foreign-track device export.** `export_tracks_to_device` takes library
   ids and the USB writer builds its database from a `master.db` snapshot, so
   a track rbxport does not hold cannot be written today. The missing piece is

@@ -171,7 +171,9 @@ describe("emptySources", () => {
   });
 
   it("calls everything empty for an empty tree", () => {
-    expect(emptySources([]).size).toBe(4);
+    // The five sections a rail button filters; the Mixxx source is one of
+    // them now, and it is empty until a Mixxx library is open.
+    expect([...emptySources([])].sort()).toEqual(["devices", "explorer", "histories", "mixxx", "playlists"]);
   });
 });
 
@@ -215,6 +217,31 @@ describe("devices in the tree", () => {
 
   it("puts the rail on Devices when a volume is selected", () => {
     expect(sourceOf(nodes, "device:/Volumes/DJ STICK")).toBe("devices");
+  });
+});
+
+describe("the Mixxx source in the tree", () => {
+  const nodes: TreeNode[] = [
+    { id: "playlists", name: "Playlists", kind: "collection", depth: 0 },
+    { id: "pl-1", name: "Warm Up", kind: "playlist", depth: 1 },
+    { id: "mixxx", name: "Mixxx", kind: "mixxxLibrary", depth: 0, expanded: true },
+    { id: "mixxx:folder:playlists", name: "Mixxx", kind: "mixxxFolder", depth: 1, expanded: true },
+    { id: "mixxx:p:1", name: "Set", kind: "mixxxPlaylist", depth: 2 },
+  ];
+
+  it("is a section of its own: Mixxx's lists are not this library's", () => {
+    expect(nodesForSource(nodes, "mixxx").map((n) => n.name)).toEqual(["Mixxx", "Mixxx", "Set"]);
+    expect(nodesForSource(nodes, "playlists").map((n) => n.name)).toEqual(["Playlists", "Warm Up"]);
+  });
+
+  it("takes the rail to Mixxx for any of its rows", () => {
+    expect(sourceOf(nodes, "mixxx")).toBe("mixxx");
+    expect(sourceOf(nodes, "mixxx:p:1")).toBe("mixxx");
+  });
+
+  it("stops dimming once a library is open", () => {
+    expect(emptySources(nodes).has("mixxx")).toBe(false);
+    expect(emptySources(nodes.slice(0, 2)).has("mixxx")).toBe(true);
   });
 });
 
