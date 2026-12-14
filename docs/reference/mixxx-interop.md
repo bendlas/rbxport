@@ -128,6 +128,38 @@ measurement is a manual one, in a scratch profile:
    them in `rbl_mixxx::offset` — `Offset::detection_order` is the one place that
    returns them.
 
+#### First fixture reading (WAV, 2026-10) `[OBS]`
+
+A scratch profile (schema 39), one 8.000 s 44.1 kHz stereo WAV, clicks every
+500 ms from frame 0, 120.000 BPM, two hot cues placed by eye — one on the
+first click, one on the click at 4.000 s — and read back out of
+`mixxxdb.sqlite`:
+
+| what | Mixxx's number | frames | ms | frames true | lead |
+|---|---|---|---|---|---|
+| hot cue A | `cues.position = 0` | 0 | 0.000 | 0 | 0.0 ms |
+| hot cue B | `cues.position = 352099.05` | 176049.5 | 3992.05 | 176400 | **+7.95 ms** |
+| beat grid anchor | `frame_position = 21556` | 21556 | 488.80 | 22050 | +11.2 ms |
+| `N60dB` length | `cues.length = 662388` | 331194 | 7509.4 | — | — |
+| track length | `library.duration = 8.0` | 352809 | 8000.2 | — | — |
+
+The table above predicts **0 ms** for WAV. These numbers are 8–11 ms early,
+and both independent signals point the same way, so either WAV carries a
+small lead through Mixxx's decoder after all, or the fixture's clicks sit a
+few milliseconds later than their nominal lattice (a 10 ms fade-in would do
+it). ±10 ms of the 25–50 ms leads the MP3 cases need is not good enough to
+decide, so this reading is *not* a table entry: it is recorded as evidence for
+bringing a measuring fixture whose click onsets are known to the frame (a WAV
+whose clicks are single-sample impulses, read with `sox`/`ffmpeg` before the
+run, rather than assumed).
+
+What it does settle is the pipeline: `rbl_mixxx::collection` reads that track
+as two cues — pad A at 0 ms and pad B at 3992 ms, kinds 1 and 2 — and drops
+the analyser's `N60dB`/`Intro`/`Outro` rows for it, exactly as the policy
+says. A Mixxx library whose cues do not appear in rbxport was therefore not
+read through this path (the Mixxx pane and a Mixxx row on a deck show no cues
+at all by design — see "Where this stands" in the plan).
+
 The same fixture then makes a good round-trip check: import it into rbxport,
 export to a stick, open that stick in Mixxx, and see whether the cues land
 where the clicks are.
