@@ -11,12 +11,60 @@
  * computer is exactly the case this is for — it is marked, and its row says
  * where Mixxx thinks it is.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { getBackend } from "@/ipc/client";
 import type { DeckId, MixxxTrack, TreeNode } from "@/ipc/types";
 import { errorMessage } from "@/lib/errorMessage";
+import { browseRowScale } from "@/lib/preferences";
+import { usePreferencesContext } from "@/store/usePreferences";
 import styles from "./MixxxPane.module.css";
+
+/** The track table's own row height at the default Browse scale. */
+const ROW_H = 25;
+
+/** The columns the list can be ordered by, as Mixxx has them. */
+type SortKey = "order" | "title" | "artist" | "album" | "bpm" | "key" | "length";
+
+const SORTS: readonly { key: SortKey; label: string; number?: boolean }[] = [
+  { key: "order", label: "#" },
+  { key: "title", label: "Title" },
+  { key: "artist", label: "Artist" },
+  { key: "album", label: "Album" },
+  { key: "bpm", label: "BPM", number: true },
+  { key: "key", label: "Key" },
+  { key: "length", label: "Time", number: true },
+];
+
+/** What a row sorts by: the value, or a value that always sorts last. */
+function sortValue(track: MixxxTrack, key: SortKey): string | number {
+  switch (key) {
+    case "order": return track.id;
+    case "title": return track.title.toLowerCase();
+    case "artist": return track.artist.toLowerCase();
+    case "album": return track.album.toLowerCase();
+    case "bpm": return track.bpm ?? Number.POSITIVE_INFINITY;
+    case "key": return track.key ?? "\uffff";
+    case "length": return track.lengthMs;
+  }
+}
+
+/**
+ * The list in the order asked for. Mixxx's own order is the default and the
+ * only one the list arrives in; the rest are this pane's, since Mixxx's
+ * database is read once and never written.
+ */
+function sorted(tracks: readonly MixxxTrack[], key: SortKey, down: boolean): MixxxTrack[] {
+  if (key === "order") return down ? [...tracks] : [...tracks].reverse();
+  const sign = down ? 1 : -1;
+  return [...tracks].sort((left, right) => {
+    const a = sortValue(left, key);
+    const b = sortValue(right, key);
+    if (a === b) return left.id - right.id;
+    return (a < b ? -1 : 1) * sign;
+  });
+}
 
 /** A length as the list shows it: minutes and seconds, dash when unknown. */
 function clock(ms: number): string {
@@ -70,6 +118,12 @@ export function MixxxPane({
   // Which row is selected. Selecting is what fills the details column and
   // what a double-click or Enter loads; it writes nothing anywhere.
   const [chosen, setChosen] = useState<number | null>(null);
+  const [sort, setSort] = useState<{ key: SortKey; down: boolean }>({ key: "order", down: true });
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  // The row height the browser's own lists use, scaled by Browse › FontSize
+  // and Line Space, so the pane's rows match a track list's beside it.
+  const { preferences } = usePreferencesContext();
+  const rowH = Math.round(ROW_H * browseRowScale(preferences.view.browseFontSize, preferences.view.browseLineSpace));
   // The heading is not a list: it says what is behind it and how to pick one.
   const heading = node.kind === "mixxxLibrary";
 
@@ -100,6 +154,15 @@ export function MixxxPane({
     return count;
   }, [tracks]);
   const copyLabel = node.kind === "mixxxFolder" ? "Copy to Playlists" : "Copy Playlist to Playlists";
+  const rows = useMemo(() => sorted(tracks ?? [], sort.key, sort.down), [tracks, sort]);
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => rowH,
+    overscan: 12,
+  });
+  useEffect(() => { virtualizer.measure(); }, [virtualizer, rowH]);
+  const items = virtualizer.getVirtualItems();
   const selected = tracks?.find((track) => track.id === chosen) ?? null;
   const load = (track: MixxxTrack | null, deck: DeckId) => {
     if (track === null || track.missing || onLoad === undefined) return;
@@ -107,8 +170,6 @@ export function MixxxPane({
   };
   /** Moving with the arrow keys selects, as a browser list does. */
   const move = (from: number, by: number) => {
-    const rows = tracks ?? [];
-    if (rows.length === 0) return;
     const at = Math.min(rows.length - 1, Math.max(0, from + by));
     const next = rows[at];
     if (next !== undefined) setChosen(next.id);
@@ -193,62 +254,78 @@ export function MixxxPane({
         <div className={styles.body}>
         <div className={styles.table} role="table" aria-label={`${node.name} tracks`}>
           <div className={styles.row} data-head role="row">
-            <span role="columnheader">#</span>
-            <span role="columnheader">Title</span>
-            <span role="columnheader">Artist</span>
-            <span role="columnheader">Album</span>
-            <span role="columnheader" className={styles.number}>BPM</span>
-            <span role="columnheader">Key</span>
-            <span role="columnheader" className={styles.number}>Time</span>
+            {SORTS.map(({ key, label, number }) => (
+              <span
+                key={key}
+                role="columnheader"
+                aria-sort={sort.key === key ? (sort.down ? "ascending" : "descending") : "none"}
+                data-sorted={sort.key === key || undefined}
+                className={number ? `${styles.head} ${styles.number}` : styles.head}
+                onClick={() => {
+                  setSort((current) => ({ key, down: current.key === key ? !current.down : true }));
+                }}
+              >
+                {label}
+              </span>
+            ))}
           </div>
-          {(tracks ?? []).map((track, index) => (
-            <div
-              key={track.id}
-              className={styles.row}
-              role="row"
-              tabIndex={0}
-              aria-selected={track.id === chosen}
-              data-missing={track.missing || undefined}
-              data-chosen={track.id === chosen || undefined}
-              // Mixxx's own path is the only place this track is: it is the
-              // one thing the row can say about a file that is not here.
-              title={track.missing ? `Not on this machine: ${track.path}` : track.path}
-              draggable={onDragTrack !== undefined}
-              onClick={() => setChosen(track.id)}
-              onDragStart={(event) => {
-                if (onDragTrack === undefined) return;
-                // A drag of a row begins as a click does: the one under the
-                // hand is the one that goes.
-                setChosen(track.id);
-                onDragTrack(track);
-                event.dataTransfer.effectAllowed = "copyMove";
-                // Firefox will not start a drag without payload.
-                event.dataTransfer.setData("text/plain", track.path);
-              }}
-              onDragEnd={() => onDragTrack?.(null)}
-              onDoubleClick={() => load(track, "a")}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  load(track, "a");
-                } else if (event.key === "ArrowDown") {
-                  event.preventDefault();
-                  move(index, 1);
-                } else if (event.key === "ArrowUp") {
-                  event.preventDefault();
-                  move(index, -1);
-                }
-              }}
-            >
-              <span role="cell" className={styles.number}>{index + 1}</span>
-              <span role="cell" className={styles.title}>{track.title || "—"}</span>
-              <span role="cell">{track.artist}</span>
-              <span role="cell">{track.album}</span>
-              <span role="cell" className={styles.number}>{track.bpm === null ? "" : track.bpm.toFixed(2)}</span>
-              <span role="cell">{track.key ?? ""}</span>
-              <span role="cell" className={styles.number}>{clock(track.lengthMs)}</span>
+          <div className={styles.rows} ref={scrollRef} role="rowgroup">
+            <div className={styles.runner} style={{ height: `${virtualizer.getTotalSize()}px` }}>
+              {items.map((item) => {
+                const track = rows[item.index];
+                if (track === undefined) return null;
+                return (
+                  <div
+                    key={track.id}
+                    className={styles.row}
+                    role="row"
+                    tabIndex={0}
+                    aria-selected={track.id === chosen}
+                    data-missing={track.missing || undefined}
+                    data-chosen={track.id === chosen || undefined}
+                    style={{ height: `${rowH}px`, transform: `translateY(${item.start}px)` }}
+                    // Mixxx's own path is the only place this track is: it is
+                    // the one thing the row can say about a file that is not here.
+                    title={track.missing ? `Not on this machine: ${track.path}` : track.path}
+                    draggable={onDragTrack !== undefined}
+                    onClick={() => setChosen(track.id)}
+                    onDragStart={(event) => {
+                      if (onDragTrack === undefined) return;
+                      // A drag of a row begins as a click does: the one under
+                      // the hand is the one that goes.
+                      setChosen(track.id);
+                      onDragTrack(track);
+                      event.dataTransfer.effectAllowed = "copyMove";
+                      // Firefox will not start a drag without payload.
+                      event.dataTransfer.setData("text/plain", track.path);
+                    }}
+                    onDragEnd={() => onDragTrack?.(null)}
+                    onDoubleClick={() => load(track, "a")}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        load(track, "a");
+                      } else if (event.key === "ArrowDown") {
+                        event.preventDefault();
+                        move(item.index, 1);
+                      } else if (event.key === "ArrowUp") {
+                        event.preventDefault();
+                        move(item.index, -1);
+                      }
+                    }}
+                  >
+                    <span role="cell" className={styles.number}>{item.index + 1}</span>
+                    <span role="cell" className={styles.title}>{track.title || "—"}</span>
+                    <span role="cell">{track.artist}</span>
+                    <span role="cell">{track.album}</span>
+                    <span role="cell" className={styles.number}>{track.bpm === null ? "" : track.bpm.toFixed(2)}</span>
+                    <span role="cell">{track.key ?? ""}</span>
+                    <span role="cell" className={styles.number}>{clock(track.lengthMs)}</span>
+                  </div>
+                );
+              })}
             </div>
-          ))}
+          </div>
           {tracks !== null && tracks.length === 0 ? (
             <p className={styles.empty}>This list has no tracks.</p>
           ) : null}

@@ -53,6 +53,9 @@ beforeEach(() => {
     disconnect() {}
   });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  // The Mixxx list is virtualized: jsdom leaves the scroller's box at zero.
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 600 });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
   // jsdom has no layout: a rail click scrolls its section's heading into view.
   Element.prototype.scrollIntoView = vi.fn();
   localStorage.clear();

@@ -390,10 +390,10 @@ Still open, in the order the plan recommends — but the DJ's answer decides:
 5. **Phase 5 — verify an export in Mixxx 2.5.6** (`/nix/store/0gf0wgwkfhr70z6slgazs6hl38kl8b44-mixxx-2.5.6/bin/mixxx`):
    export a set to a stick, open it, check playlists, grids, cues, keys. Cheap,
    mechanical, and the cheapest live probe of the offset question.
-6. **Small 6a leftovers**, none blocking: the pane has no sorting or paging
-   (Mixxx's order only), no waveform/grid for a Mixxx row on the deck, the Sync
-   Manager's Mixxx column is still there (to retire once the rail has proved
-   itself), and the pane's rows do not appear in the Info panel by design.
+6. **6a leftovers**: the pane orders by any column and virtualizes its rows
+   (done), the Sync Manager's Mixxx column is retired (done). Left: no
+   waveform/grid for a Mixxx row on the deck, and the pane's rows do not appear
+   in the Info panel by design.
 
 ## Phases
 
@@ -533,7 +533,7 @@ section holds is `advanced.mixxxLibraries` in Preferences — paths, plus
 library: **Change…**, **Forget**, **Add library…**. A library that cannot be
 read keeps its heading and the reason, so it can be repaired or removed
 instead of becoming invisible. The `Mixxx` / `Mixxx Crates` folders still
-exist in the Sync Manager's import and not in a copy.
+exist in the File menu's whole-library import and not in a copy.
 
 What 6b still needs:
 
@@ -555,7 +555,10 @@ What 6b still needs:
 - **Read-back routing.** When a stick's history or cues come back, the list
   the stick's playlist came from decides where they go. Nothing does that
   today, and it needs the stick to record which lists are Mixxx's (the stick's
-  own database can say so) rather than a sidecar in the DJ's library.
+  own database can say so) rather than a sidecar in the DJ's library. The DJ
+  has decided a stick written from a Mixxx list **does** record that origin
+  from the start, so read-back can be added later without a re-export; the
+  record's shape is part of 6b's work.
 
 ## Validation
 

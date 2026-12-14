@@ -31,6 +31,10 @@ let mixxxTracks: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  // The list is virtualized: jsdom leaves the scroller's box at zero, and a
+  // screen's worth of rows needs a screen.
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 600 });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -205,6 +209,24 @@ describe("MixxxPane", () => {
     expect(transfer.setData).toHaveBeenCalledWith("text/plain", TRACKS[0]?.path);
     act(() => { row?.dispatchEvent(new MouseEvent("dragend", { bubbles: true })); });
     expect(onDragTrack).toHaveBeenLastCalledWith(null);
+  });
+
+  it("orders the list by a column, and back to Mixxx's own order", async () => {
+    act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} />));
+    await settle();
+    const titles = () => [...container.querySelectorAll("[role=row]:not([data-head])")]
+      .map((row) => row.querySelectorAll("span")[1]?.textContent);
+    expect(titles()).toEqual(["First", "Second"]);
+    const head = (label: string) => [...container.querySelectorAll<HTMLElement>("[role=columnheader]")]
+      .find((one) => one.textContent === label);
+    act(() => { head("Title")?.click(); });
+    expect(titles()).toEqual(["First", "Second"]);
+    act(() => { head("Title")?.click(); });
+    expect(titles()).toEqual(["Second", "First"]);
+    expect(head("Title")?.getAttribute("aria-sort")).toBe("descending");
+    // # is Mixxx's own order, which is where the list starts.
+    act(() => { head("#")?.click(); });
+    expect(titles()).toEqual(["First", "Second"]);
   });
 
   it("refuses the copy in a read-only library rather than starting one", async () => {

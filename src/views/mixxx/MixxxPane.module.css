@@ -55,11 +55,23 @@
 }
 .copy:disabled { color: var(--c-text-dim); }
 
+/* The heading row stays put while the list scrolls under it, as the browser's
+   own column headings do. */
 .table {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.rows {
   flex: 1;
   min-height: 0;
   overflow: auto;
 }
+/* The scrollable run of rows: as tall as every row would be, with only the
+   ones on screen drawn into it. */
+.runner { position: relative; width: 100%; }
 
 .row {
   display: grid;
@@ -71,7 +83,14 @@
   font-size: var(--f-size-xs);
 }
 
-.row:not([data-head]) { border-bottom: 1px solid var(--c-black); cursor: default; }
+.row:not([data-head]) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-bottom: 1px solid var(--c-black);
+  cursor: default;
+}
 .row[data-head] { color: var(--c-text-dim); font-weight: bold; }
 .row[data-chosen] { background: var(--c-select); }
 .row:not([data-head]):hover:not([data-chosen]) { background: var(--c-button); }
@@ -84,6 +103,9 @@
 }
 
 .title { font-weight: bold; }
+/* A heading the list is ordered by, in the browser's own blue. */
+.head { cursor: default; }
+.head[data-sorted] { color: var(--c-accent); }
 .number { text-align: right; }
 
 /* A file another machine holds: the row is still the list's own, and worth

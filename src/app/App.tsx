@@ -2960,10 +2960,10 @@ function AppBody() {
       return;
     }
     if (outcome.action === "import-mixxx") {
-      // The Sync Manager's Mixxx column: it reads the library, shows the
-      // lists and imports the ticked ones through the same shared importer.
-      // Off by default (Preferences › Advanced › Mixxx), and the refusal
-      // says where the switch is rather than the item silently doing nothing.
+      // The rail's Mixxx section: the library is opened there, its lists
+      // browsed, and a list copied in one at a time. Off by default
+      // (Preferences › Advanced › Mixxx), and the refusal says where the
+      // switch is rather than the item silently doing nothing.
       if (!advancedPrefs.mixxxIntegration) {
         refuse("Importing from Mixxx is off. Turn on Preferences › Advanced › Mixxx › Import from a Mixxx library.");
         return;
