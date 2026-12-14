@@ -505,6 +505,25 @@ pub fn author_with_rekordbox_waves_and_pvbr(
     }
 }
 
+/// Authors analysis for a track that is not in the library, whose cues and
+/// grid come from another application: the same three files as
+/// [`author_with_rekordbox_waves`], with the cue lists written from `cues`
+/// instead of carried.
+///
+/// Nothing of the file's own analysis survives: there is none to carry, since
+/// the track was never analysed here. The waveforms are still ours, drawn
+/// from the audio as they are for any track.
+#[must_use]
+pub fn author_foreign(
+    ppth: &str, beats: &[Beat], waves: &RekordboxWaves, cues: &[crate::cues::ExportCue], pvbr: Option<&Section>,
+) -> AnalysisFiles {
+    AnalysisFiles {
+        dat: dat_with_cues(ppth, beats, &waves.pwav, &waves.pwv2, None, pvbr, Some(cues)),
+        ext: ext_with_cues(ppth, &waves.pwv3, &waves.pwv5, &waves.pwv4, None, Some(cues)),
+        two_ex: two_ex_of(ppth, &waves.pwv7, &waves.pwv6, Some(waves.pwvc), None),
+    }
+}
+
 fn dat_of(ppth: &str, beats: &[Beat], columns: &[BandColumn], existing: Option<&Anlz>) -> Vec<u8> {
     dat_with_previews(ppth, beats, &pwav(columns), &pwv2(columns), existing)
 }
@@ -514,6 +533,15 @@ fn dat_with_previews(ppth: &str, beats: &[Beat], pwav: &[u8], pwv2: &[u8], exist
 }
 
 fn dat_with_previews_and_pvbr(ppth: &str, beats: &[Beat], pwav: &[u8], pwv2: &[u8], existing: Option<&Anlz>, pvbr: Option<&Section>) -> Vec<u8> {
+    dat_with_cues(ppth, beats, pwav, pwv2, existing, pvbr, None)
+}
+
+/// The `.DAT`'s own body, with cues given by the caller rather than carried
+/// from the file: `None` means the file's own, as every analysis pass writes.
+fn dat_with_cues(
+    ppth: &str, beats: &[Beat], pwav: &[u8], pwv2: &[u8], existing: Option<&Anlz>, pvbr: Option<&Section>,
+    cues: Option<&[crate::cues::ExportCue]>,
+) -> Vec<u8> {
     let mut builder = AnlzBuilder::new();
     header_of(&mut builder, existing);
     builder.path(ppth);
@@ -530,17 +558,24 @@ fn dat_with_previews_and_pvbr(ppth: &str, beats: &[Beat], pwav: &[u8], pwv2: &[u
     builder.beat_grid(beats);
     builder.waveform_preview(b"PWAV", pwav);
     builder.waveform_preview(b"PWV2", pwv2);
-    cue_lists_of(&mut builder, existing, false);
+    cue_lists_of(&mut builder, existing, cues, false);
     carry(&mut builder, existing, &[]);
     builder.finish()
 }
 
 fn ext_of(ppth: &str, pwv3: &[u8], pwv5: &[u8], pwv4: &[u8], existing: Option<&Anlz>) -> Vec<u8> {
+    ext_with_cues(ppth, pwv3, pwv5, pwv4, existing, None)
+}
+
+fn ext_with_cues(
+    ppth: &str, pwv3: &[u8], pwv5: &[u8], pwv4: &[u8], existing: Option<&Anlz>,
+    cues: Option<&[crate::cues::ExportCue]>,
+) -> Vec<u8> {
     let mut builder = AnlzBuilder::new();
     header_of(&mut builder, existing);
     builder.path(ppth);
     builder.waveform_scroll(b"PWV3", 1, pwv3);
-    cue_lists_of(&mut builder, existing, true);
+    cue_lists_of(&mut builder, existing, cues, true);
     builder.waveform_scroll(b"PWV5", 2, pwv5);
     builder.waveform_scroll(b"PWV4", 6, pwv4);
     carry(&mut builder, existing, &[]);
@@ -581,7 +616,15 @@ fn header_of(builder: &mut AnlzBuilder, existing: Option<&Anlz>) {
 /// Releases before issue #323 wrote empty lists in another shape (memory
 /// first, a zero last word, `PCO2` with a twelve-byte header and no `PCOB`
 /// in the `.EXT`); a re-analysis replaces those.
-fn cue_lists_of(builder: &mut AnlzBuilder, existing: Option<&Anlz>, extended: bool) {
+fn cue_lists_of(builder: &mut AnlzBuilder, existing: Option<&Anlz>, cues: Option<&[crate::cues::ExportCue]>, extended: bool) {
+    // Cues from somewhere else — another application's library — are written
+    // as this file's own, in the same shape as rekordbox writes them.
+    if let Some(cues) = cues {
+        for section in crate::cues::sections(cues, extended) {
+            builder.copy_section(&section);
+        }
+        return;
+    }
     let carried: Vec<&Section> = existing
         .map(|file| file.sections.iter().filter(|s| is_cue_list(s)).collect())
         .unwrap_or_default();
@@ -641,6 +684,60 @@ mod tests {
                 BandColumn { low: v, mid: v / 2, high: v / 4, peak: v }
             })
             .collect()
+    }
+
+    /// The cues another application's library holds, written into the three
+    /// files the way a stick's reader expects them: memory and A-C in the
+    /// `.DAT`, D-P in the `.EXT`, and both lists again as the extended pair.
+    #[test]
+    fn foreign_cues_are_written_into_the_files_that_carry_them() {
+        use crate::cues::ExportCue;
+        let columns = ramp(1200);
+        let waves = RekordboxWaves { pwav: pwav(&columns), pwv2: pwv2(&columns), pwvc: [1, 2, 3],
+            pwv3: pwv3(&columns), pwv4: pwv4(&columns), pwv5: pwv5(&columns), pwv6: pwv6(&columns), pwv7: pwv7(&columns) };
+        let cues = [
+            // A memory cue, then hot cues A and D: the first three are the
+            // `.DAT`'s, the fourth is the `.EXT`'s.
+            ExportCue { kind: 0, time_ms: 1_000, ..ExportCue::default() },
+            ExportCue { kind: 1, time_ms: 2_000, ..ExportCue::default() },
+            ExportCue { kind: 3, time_ms: 3_000, ..ExportCue::default() },
+            ExportCue { kind: 5, time_ms: 4_000, ..ExportCue::default() },
+        ];
+        let files = author_foreign("/mix/one.flac", &[], &waves, &cues, None);
+        let dat = crate::parse(&files.dat).unwrap();
+        let ext = crate::parse(&files.ext).unwrap();
+        let dat_cues = dat.section(b"PCOB").unwrap();
+        assert_eq!(u16::from_be_bytes([dat_cues.header[6], dat_cues.header[7]]), 2, "A and B, hot");
+        let memory = dat.sections.iter().find(|s| s.tag == FourCc::new(b"PCOB") && s.header[3] == 0).unwrap();
+        assert_eq!(u16::from_be_bytes([memory.header[6], memory.header[7]]), 1, "the memory cue");
+        // The `.EXT`'s own `PCOB` holds only the hot cues the `.DAT` had no
+        // room for, D-P: D is its one entry here.
+        let ext_cues = ext.section(b"PCOB").unwrap();
+        assert_eq!(u16::from_be_bytes([ext_cues.header[6], ext_cues.header[7]]), 1, "D alone");
+        // The extended pair names every cue the file holds, in both lines.
+        let extended: Vec<_> = ext.sections.iter().filter(|s| s.tag == FourCc::new(b"PCO2")).collect();
+        assert_eq!(extended.len(), 2);
+        assert_eq!(u16::from_be_bytes([extended[0].header[4], extended[0].header[5]]), 3);
+        assert_eq!(u16::from_be_bytes([extended[1].header[4], extended[1].header[5]]), 1);
+        // The waveform and the grid are still ours, and the path is the one
+        // asked for.
+        assert_eq!(dat.path().as_deref(), Some("/mix/one.flac"));
+        assert_eq!(ext.section(b"PWV3").unwrap().payload.len(), waves.pwv3.len());
+    }
+
+    #[test]
+    fn foreign_analysis_with_no_cues_has_empty_lists() {
+        let columns = ramp(1200);
+        let waves = RekordboxWaves { pwav: pwav(&columns), pwv2: pwv2(&columns), ..RekordboxWaves::default() };
+        let files = author_foreign("/mix/one.flac", &[], &waves, &[], None);
+        for (bytes, extended) in [(&files.dat, false), (&files.ext, true)] {
+            let parsed = crate::parse(bytes).unwrap();
+            for section in parsed.sections.iter().filter(|s| s.tag == FourCc::new(b"PCOB")) {
+                assert!(section.payload.is_empty(), "no cue entries");
+            }
+            let expected = if extended { 2 } else { 0 };
+            assert_eq!(parsed.sections.iter().filter(|s| s.tag == FourCc::new(b"PCO2")).count(), expected);
+        }
     }
 
     #[test]
