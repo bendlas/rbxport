@@ -103,6 +103,14 @@ export interface MixxxPaneProps {
   onForget?: (() => void) | undefined;
   /** Show another Mixxx library beside this one. */
   onAdd?: (() => void) | undefined;
+  /** The sticks a list can be sent to, and where to send it. `devices` empty
+   *  with `onSend` given is "no stick is connected", not "no sending here". */
+  devices?: readonly { path: string; name: string }[] | undefined;
+  onSend?: ((device: string) => void) | undefined;
+  /** Asked when the stick list is opened with nothing in it. */
+  onLookForDevices?: (() => void) | undefined;
+  /** A send is running: the list is being written, so nothing else starts. */
+  sending?: boolean;
   /** A copy is running, so the button waits rather than queueing a second. */
   copying?: boolean;
   /** Read-only library: copying is refused before it starts. */
@@ -111,7 +119,7 @@ export interface MixxxPaneProps {
 
 export function MixxxPane({
   path, node, library, list, count = 1, problem, onCopy, onLoad, onDragTrack, onChange, onForget, onAdd,
-  copying = false, readOnly = false,
+  devices, onSend, onLookForDevices, copying = false, sending = false, readOnly = false,
 }: MixxxPaneProps) {
   const [tracks, setTracks] = useState<MixxxTrack[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -119,6 +127,9 @@ export function MixxxPane({
   // what a double-click or Enter loads; it writes nothing anywhere.
   const [chosen, setChosen] = useState<number | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; down: boolean }>({ key: "order", down: true });
+  // Whether the list of sticks is showing: the pane has no menu of its own,
+  // so the choice is a row of buttons over the tracks.
+  const [chooseStick, setChooseStick] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // The row height the browser's own lists use, scaled by Browse › FontSize
   // and Line Space, so the pane's rows match a track list's beside it.
@@ -154,6 +165,7 @@ export function MixxxPane({
     return count;
   }, [tracks]);
   const copyLabel = node.kind === "mixxxFolder" ? "Copy to Playlists" : "Copy Playlist to Playlists";
+  const sticks = devices ?? [];
   const rows = useMemo(() => sorted(tracks ?? [], sort.key, sort.down), [tracks, sort]);
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -247,7 +259,39 @@ export function MixxxPane({
         >
           {copying ? "Copying…" : copyLabel}
         </button>
+        {onSend === undefined ? null : (
+          <button
+            type="button"
+            className={styles.action}
+            disabled={sending || readOnly || tracks === null || tracks.length === 0}
+            title={readOnly ? "Quit rekordbox to write to a device." : "Send this list to a USB, keeping Mixxx's grid and cues"}
+            onClick={() => {
+              // Opening the choosing asks again: a stick is usually plugged in
+              // while the window is already up.
+              if (!chooseStick) onLookForDevices?.();
+              setChooseStick((showing) => !showing);
+            }}
+          >
+            {sending ? "Sending…" : "Send to device…"}
+          </button>
+        )}
       </header>
+      {chooseStick && onSend !== undefined ? (
+        <div className={styles.sticks} role="group" aria-label="Send to device">
+          {sticks.length === 0 ? <span className={styles.where}>No USB device is connected.</span> : null}
+          {sticks.map((stick) => (
+            <button
+              key={stick.path}
+              type="button"
+              className={styles.action}
+              disabled={sending || readOnly}
+              onClick={() => { setChooseStick(false); onSend(stick.path); }}
+            >
+              {stick.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {failure !== null ? (
         <p className={styles.failure} role="alert">{failure}</p>
       ) : (

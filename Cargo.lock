@@ -4196,12 +4196,22 @@ dependencies = [
  "rbl-core",
  "rbl-db",
  "rbl-export",
+ "rbl-mixxx-fixture",
  "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.20",
  "tracing",
+]
+
+[[package]]
+name = "rbl-mixxx-fixture"
+version = "1.12.0"
+dependencies = [
+ "rbl-mixxx",
+ "rusqlite",
+ "tempfile",
 ]
 
 [[package]]
@@ -4281,6 +4291,7 @@ dependencies = [
  "rbl-index",
  "rbl-link",
  "rbl-mixxx",
+ "rbl-mixxx-fixture",
  "rbl-onelibrary",
  "rbl-pdb",
  "rbl-prolink",

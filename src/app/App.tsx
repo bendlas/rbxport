@@ -2706,6 +2706,8 @@ function AppBody() {
     return out;
   }, [tree]);
   const menuDevices = useMemo(() => devices.map((d) => ({ id: d.path, name: d.name })), [devices]);
+  // The sticks a Mixxx list can be sent to, in the pane's own shape.
+  const mixxxSticks = useMemo(() => devices.map((d) => ({ path: d.path, name: d.name })), [devices]);
 
   // Asked first, as rekordbox asks, though Edit › Undo can bring them back.
   const removeTracksFromPlaylist = useCallback(
@@ -2931,6 +2933,7 @@ function AppBody() {
   }, [loadOnto]);
 
   const [mixxxCopying, setMixxxCopying] = useState(false);
+  const [mixxxSending, setMixxxSending] = useState(false);
   const copyMixxxList = useCallback(async (node: TreeNode) => {
     const one = mixxxLibraries[mixxxIndexOf(node.id) ?? -1];
     if (one?.library == null) return;
@@ -2953,6 +2956,33 @@ function AppBody() {
       setMixxxCopying(false);
     }
   }, [mixxxLibraries, t, report, refuse, refreshPlaylistTree]);
+
+  /**
+   * Sends a Mixxx list to a stick as it stands: the tracks as files the
+   * library does not hold, the list as a playlist, and Mixxx's grid and cues
+   * in the analysis beside each track. Nothing is added to the library.
+   */
+  const sendMixxxList = useCallback(async (node: TreeNode, destination: string) => {
+    const one = mixxxLibraries[mixxxIndexOf(node.id) ?? -1];
+    if (one?.library == null) return;
+    const device = devices.find((d) => d.path === destination);
+    const name = device?.name ?? "the device";
+    setMixxxSending(true);
+    report(`Sending ${node.name} to ${name}…`);
+    try {
+      const backend = await getBackend();
+      const written = await backend.exportMixxxList(
+        one.library.path, mixxxListOf(node.id), destination, stickDefaults, compatibilityFormat, xdjR1Support,
+      );
+      report(exportSummary(name, written, t));
+      setDevices(await backend.listDevices());
+    } catch (e) {
+      if (e && typeof e === "object" && "kind" in e && e.kind === "cancelled" || e instanceof Error && e.message === "Export stopped.") report("Export stopped.");
+      else refuse(e instanceof Error ? e.message : "That list could not be sent to the device.");
+    } finally {
+      setMixxxSending(false);
+    }
+  }, [mixxxLibraries, devices, report, refuse, stickDefaults, compatibilityFormat, xdjR1Support, t]);
 
   /** Forgets a library: its entry leaves Preferences, so the next start does
    *  not read it either. The file is untouched, and a copy already made from
@@ -4335,6 +4365,10 @@ function AppBody() {
             onLoad={(track, deck) => { void loadMixxxTrack(track, deck); }}
             onDragTrack={dragMixxxTrack}
             copying={mixxxCopying}
+            sending={mixxxSending}
+            devices={mixxxSticks}
+            onSend={(destination) => { void sendMixxxList(mixxxSelection.node, destination); }}
+            onLookForDevices={() => { void getBackend().then((backend) => backend.listDevices()).then(setDevices, () => {}); }}
             readOnly={readOnly}
           />
         ) : selectedDevice ? (

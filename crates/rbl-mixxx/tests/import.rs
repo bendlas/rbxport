@@ -3,9 +3,7 @@
 //! test, never the user's install.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreadable_literal)]
 
-mod fixture;
-
-use fixture::Fixture;
+use rbl_mixxx_fixture::Fixture;
 use rbl_db::new_library::{create, plan_with};
 use rbl_db::locate::{locate_with, Located, Sources};
 use rbl_db::write::Writer;

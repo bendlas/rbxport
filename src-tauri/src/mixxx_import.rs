@@ -21,7 +21,7 @@ use crate::commands::{blocking, write_error};
 use crate::{AppError, AppResult, ErrorKind};
 
 /// The error a failed open turns into, in the words the status line shows.
-fn mixxx_error(error: &MixxxError) -> AppError {
+pub(crate) fn mixxx_error(error: &MixxxError) -> AppError {
     let message = match error {
         MixxxError::UnsupportedSchema { .. } => "That Mixxx library was made by a Mixxx this version does not know.",
         MixxxError::NotMixxx => "That file is not a Mixxx library.",
@@ -199,9 +199,9 @@ fn list_members(library: &MixxxLibrary, list: &str) -> AppResult<Vec<i64>> {
 }
 
 /// The ids [`mixxx_library_at`] gives the folder over the playlists.
-const FOLDER_PLAYLISTS: &str = "mixxx:folder:playlists";
+pub(crate) const FOLDER_PLAYLISTS: &str = "mixxx:folder:playlists";
 /// The same for the folder over the crates.
-const FOLDER_CRATES: &str = "mixxx:folder:crates";
+pub(crate) const FOLDER_CRATES: &str = "mixxx:folder:crates";
 
 /// The lists whose ids a caller ticked, split by family: `None` for a family
 /// is every list of that kind, `Some` is exactly those ids and no others.
@@ -211,12 +211,12 @@ const FOLDER_CRATES: &str = "mixxx:folder:crates";
 /// list along. A ticked folder is the other way of saying "all of these": the
 /// folder over the playlists is the playlists, not the crates.
 #[derive(Debug, Default, PartialEq, Eq)]
-struct Chosen {
-    playlists: Option<Vec<i64>>,
-    crates: Option<Vec<i64>>,
+pub(crate) struct Chosen {
+    pub(crate) playlists: Option<Vec<i64>>,
+    pub(crate) crates: Option<Vec<i64>>,
 }
 
-fn chosen(ids: &[String]) -> Chosen {
+pub(crate) fn chosen(ids: &[String]) -> Chosen {
     if ids.is_empty() {
         // Nothing ticked: the whole library, as the column promises.
         return Chosen::default();

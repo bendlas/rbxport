@@ -771,6 +771,7 @@ pub fn run() {
             mixxx_import::mixxx_library_at,
             mixxx_import::mixxx_tracks,
             mixxx_import::import_mixxx,
+            commands::export_mixxx_list,
             commands::list_backups,
             commands::backup_directory,
             commands::open_backup_directory,

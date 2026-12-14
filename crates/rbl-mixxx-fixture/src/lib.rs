@@ -1,5 +1,10 @@
 //! A Mixxx library built from scratch, for the tests.
 //!
+//! A crate of its own rather than a module behind `#[cfg(test)]`, because more
+//! than `rbl-mixxx`'s tests want one: an export that writes a Mixxx list to a
+//! stick is tested against a Mixxx library from `rbxport`. It is nobody's
+//! dependency but a `[dev-dependencies]`, so no release build carries it.
+//!
 //! The tables and columns are Mixxx 2.5's (`res/schema.xml` on branch `2.5`),
 //! cut down to the ones an import reads but with their real types, so a query
 //! that would fail against a real library fails here too. What it cannot

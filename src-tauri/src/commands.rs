@@ -1868,6 +1868,42 @@ pub async fn export_tracks_to_device<R: tauri::Runtime>(
     Ok(report)
 }
 
+/// Sends a Mixxx list to a USB: its tracks as files the library does not
+/// hold, its list as a playlist with no library id, and Mixxx's beat grid and
+/// cues in the analysis file beside each track.
+///
+/// Nothing enters `master.db`: the point of the action is that the tracks
+/// stay Mixxx's. The stick's own record is rbxport's, as for any export.
+///
+/// `list` is a tree id from the Mixxx pane — `mixxx:p:<id>`, `mixxx:c:<id>` or
+/// a folder over one kind.
+#[tauri::command]
+#[allow(clippy::too_many_arguments, reason = "the command's inputs, as every export command has them")]
+pub async fn export_mixxx_list<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    list: String,
+    destination: String,
+    defaults: Option<crate::device_settings::StickDefaultsDto>,
+    compatibility_format: Option<rbl_export::CompatibilityFormat>,
+    xdj_r1_support: Option<bool>,
+) -> AppResult<ExportReportDto> {
+    let library = state.library()?;
+    let state = Arc::clone(&state);
+    let progress_app = app.clone();
+    let report = blocking("export_mixxx_list", move || {
+        let stick = std::path::Path::new(&destination);
+        let mut reservation = reserve_export(&progress_app, stick, None)?;
+        reservation.xdj_r1_support = xdj_r1_support.unwrap_or(false);
+        let selection = mixxx_selection(&state, &library, stick, reservation.volume()?, std::path::Path::new(&path), &list)?;
+        write_export_registered(&progress_app, stick, &selection, defaults.as_ref(), compatibility_format, &reservation)
+    })
+    .await?;
+    let _ = tauri::Emitter::emit(&app, "export:done", &report);
+    Ok(report)
+}
+
 /// What Export Track writes to `stick`: what it already holds, with
 /// `tracks` added in no playlist. Reads only; the export that follows recovers
 /// the stick bound to the same reserved `volume`, which is checked here first.
@@ -1914,6 +1950,105 @@ fn track_export_selection(
         selection.tracks.push(foreign_track(path)?);
     }
     Ok(selection)
+}
+
+/// What exporting a list from a Mixxx library writes: its tracks as files the
+/// library does not hold, and its lists as playlists with no library id.
+///
+/// `list` is a tree id from the Mixxx pane — `mixxx:p:<id>` for a playlist,
+/// `mixxx:c:<id>` for a crate, or a folder over one kind. The tracks keep
+/// Mixxx's beat grid and cues, authored into an analysis file the stick's
+/// player reads, and they enter no library: nothing in `master.db` changes.
+///
+/// The stick's own record is rbxport's, as it is for any export, so what is
+/// here can be synced again from this library — but the tracks will never be
+/// found in it, and a cleanup pass would take them away. That is what the
+/// origin record of a later release is for.
+pub(crate) fn mixxx_selection(
+    state: &AppState,
+    library: &rbl_index::Library,
+    stick: &std::path::Path,
+    volume: &rbl_core::durable::VolumeIdentity,
+    mixxx_path: &std::path::Path,
+    list: &str,
+) -> AppResult<ExportSelection> {
+    check_reserved_stick(volume, stick)?;
+    let mixxx = rbl_mixxx::Library::open(mixxx_path).map_err(|error| crate::mixxx_import::mixxx_error(&error))?;
+    let chosen = crate::mixxx_import::chosen(&[list.to_owned()]);
+    let collection = rbl_mixxx::collection_at_root(&mixxx, chosen.playlists.as_deref(), chosen.crates.as_deref())
+        .map_err(|error| crate::mixxx_import::mixxx_error(&error))?;
+    if collection.tracks.is_empty() {
+        return Err(AppError::new(ErrorKind::Conflict, "That list has no tracks to send."));
+    }
+
+    // A Mixxx list names its tracks by the source's own id; the stick wants
+    // indices into the selection's track list.
+    let mut index_of: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut tracks = Vec::new();
+    for track in &collection.tracks {
+        let Some(path) = track.path.as_deref() else { continue };
+        if index_of.contains_key(track.source_id.as_str()) {
+            continue;
+        }
+        let at = tracks.len();
+        index_of.insert(track.source_id.as_str(), at);
+        tracks.push(foreign_mixxx_track(path, track));
+    }
+
+    let mut playlists = Vec::with_capacity(collection.nodes.len());
+    for node in &collection.nodes {
+        let indices: Vec<usize> = node
+            .track_ids
+            .iter()
+            .filter_map(|source| index_of.get(source.as_str()).copied())
+            .collect();
+        playlists.push(rbl_export::SourcePlaylist {
+            device_id: 0,
+            device_only: false,
+            parent_id: 0,
+            folder: node.folder,
+            // No `djmdPlaylist` id: nothing in the library is this playlist.
+            id: 0,
+            history_id: 0,
+            name: node.name.clone(),
+            track_indices: indices,
+            entries_changed_ms: None,
+        });
+    }
+
+    let (my_tags, db_id, cloud_db_id) = state
+        .read_db(|db| Ok((
+            rbl_db::export_info::my_tags(db.connection())?,
+            rbl_db::export_info::db_id(db.connection())?,
+            rbl_db::export_info::cloud_db_id(db.connection())?,
+        )))
+        .map_err(write_error)?;
+    if db_id == 0 {
+        return Err(AppError::new(ErrorKind::Conflict, "This library has no id, so it cannot be synced to a USB. Open it in rekordbox once, then try again."));
+    }
+    let tree = {
+        let playlists = library.playlists();
+        (0..playlists.len())
+            .map(|index| rbl_export::SyncNode {
+                id: playlists.ids.get(index).copied().unwrap_or(0),
+                parent: match playlists.parent.get(index).copied() {
+                    Some(parent) if parent != rbl_index::NO_ID => playlists.ids.get(parent as usize).copied().unwrap_or(0),
+                    _ => 0,
+                },
+                attribute: playlists.attribute.get(index).copied().unwrap_or(0),
+            })
+            .collect()
+    };
+    Ok(ExportSelection {
+        tracks,
+        playlists,
+        invalid_playlist_timestamps: std::collections::BTreeSet::new(),
+        my_tags: my_tags.iter().map(source_my_tag).collect(),
+        sync: rbl_export::SyncSource { db_id, tree, automatic: false, cloud_db_id },
+        keep_unlisted: true,
+        histories: Vec::new(),
+        color_names: library.color_names().iter().map(|&name| name.to_owned()).collect(),
+    })
 }
 
 /// What a stick was last synced with, and what it holds.
@@ -2534,6 +2669,73 @@ fn foreign_track(path: &std::path::Path) -> AppResult<rbl_export::SourceTrack> {
         },
         ..rbl_export::SourceTrack::default()
     })
+}
+
+/// A Mixxx track as the stick takes it: the file as [`foreign_track`] reads
+/// it, with Mixxx's beat grid and cues in the analysis file beside the audio.
+///
+/// The waveform is ours — it is drawn from the audio, as for any track — but
+/// the grid and the cues are Mixxx's, in Mixxx's units, so a player shows what
+/// the DJ built there rather than what a second analysis guessed. A file that
+/// will not decode is exported with no analysis rather than refused: the
+/// audio is what the DJ asked for, and the grid is a bonus.
+fn foreign_mixxx_track(path: &std::path::Path, track: &rbl_db::importer::ImportedTrack) -> rbl_export::SourceTrack {
+    let mut source = match foreign_track(path) {
+        Ok(source) => source,
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "a Mixxx track could not be read");
+            rbl_export::SourceTrack { id: 0, source_path: path.to_path_buf(), title: track.title.clone(), ..rbl_export::SourceTrack::default() }
+        }
+    };
+    // Mixxx's own values win where it has them: the pane shows these.
+    if !track.title.is_empty() { source.title.clone_from(&track.title); }
+    if !track.artist.is_empty() { source.artist.clone_from(&track.artist); }
+    if !track.album.is_empty() { source.album.clone_from(&track.album); }
+    if let Some(genre) = &track.genre { source.genre.clone_from(genre); }
+    if let Some(key) = &track.key { source.key.clone_from(key); }
+    if let Some(comment) = &track.comment { source.comment.clone_from(comment); }
+    if let Some(rating) = track.rating { source.rating = rating; }
+    if let Some(colour) = track.colour.as_deref().and_then(|c| c.parse::<u8>().ok()) { source.color_id = colour; }
+    let cues: Vec<rbl_anlz::cues::ExportCue> = track.cues.iter().map(export_cue).collect();
+    let beats = track.grid.as_ref().and_then(|grid| rbl_export::import_grid::beats_of(grid).ok()).unwrap_or_default();
+    if let Some(grid) = &track.grid {
+        source.bpm_x100 = grid.bpm_x100;
+    }
+    if let Ok((waves, duration_secs)) = crate::analysis::waves_of(path) {
+        // The analysis records the path the stick's own catalog gives it; the
+        // exporter rewrites `PPTH` when the file lands elsewhere.
+        let store_path = rbl_anlz::share_tree_ppth(&path.to_string_lossy());
+        let files = rbl_anlz::encode::author_foreign(&store_path, &beats, &waves, &cues, None);
+        source.analysis = vec![
+            ("DAT".to_owned(), files.dat),
+            ("EXT".to_owned(), files.ext),
+            ("2EX".to_owned(), files.two_ex),
+        ];
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a decode length clamped into u16's range")]
+        {
+            source.duration_sec = duration_secs.round().clamp(0.0, f64::from(u16::MAX)) as u16;
+        }
+    }
+    source.cues = Some(cues);
+    source
+}
+
+/// A Mixxx cue in the terms the analysis file uses. A hot cue's colour is a
+/// table index in Mixxx and a code in a player; the code is left at its
+/// default rather than guessed.
+fn export_cue(cue: &rbl_db::importer::ImportedCue) -> rbl_anlz::cues::ExportCue {
+    rbl_anlz::cues::ExportCue {
+        kind: cue.kind,
+        time_ms: cue.position_ms,
+        loop_time_ms: cue.end_ms,
+        color_id: 0,
+        color_code: 0,
+        comment: cue.comment.clone(),
+        active_loop: cue.kind == 4,
+        loop_numerator: 0,
+        loop_denominator: 0,
+        default_colour: None,
+    }
 }
 
 /// What a file with no title in its tags is called: its own name, without
@@ -6760,6 +6962,72 @@ mod tests {
         assert!(on_stick.is_file(), "the audio is on the stick: {}", written[0].audio);
         // Nothing was added to the library.
         assert!(state.library().unwrap().ids.iter().all(|id| *id != 0));
+    }
+
+    /// A Mixxx track carries Mixxx's grid and cues onto the stick, in an
+    /// analysis file of its own, and enters no library.
+    #[test]
+    fn a_mixxx_track_goes_on_the_stick_with_its_own_cues() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("mix.wav");
+        write_wav(&file, 44_100);
+        let track = rbl_db::importer::ImportedTrack {
+            source_id: "1".to_owned(),
+            path: Some(file.clone()),
+            title: "Song".to_owned(),
+            artist: "DJ".to_owned(),
+            grid: Some(rbl_db::importer::ImportedGrid::constant(500, 12_000)),
+            cues: vec![rbl_db::importer::ImportedCue::point(1, 1_234)],
+            ..rbl_db::importer::ImportedTrack::default()
+        };
+        let source = super::foreign_mixxx_track(&file, &track);
+        assert_eq!(source.id, 0, "a file the library does not hold");
+        assert_eq!(source.title, "Song");
+        assert_eq!(source.bpm_x100, 12_000);
+        assert_eq!(source.cues.as_ref().map(Vec::len), Some(1));
+        let dat = source.analysis.iter().find(|(extension, _)| extension == "DAT").map(|(_, bytes)| bytes).expect("a DAT");
+        let parsed = rbl_anlz::parse(dat).unwrap();
+        let grid = parsed.beat_grid().expect("Mixxx's grid");
+        assert_eq!(grid[0].time_ms, 500);
+        assert_eq!(grid[0].tempo_x100, 12_000);
+        let hot = parsed.section(b"PCOB").expect("the hot cue list");
+        assert!(!hot.payload.is_empty(), "Mixxx's hot cue is in the file");
+        assert!(source.analysis.iter().any(|(extension, _)| extension == "EXT"));
+        assert!(source.analysis.iter().any(|(extension, _)| extension == "2EX"));
+    }
+
+    /// A Mixxx list becomes a selection of files this library does not hold:
+    /// the list keeps Mixxx's order, and no track has a library id.
+    #[test]
+    fn a_mixxx_list_becomes_a_selection_of_files_the_library_does_not_hold() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _location, stick_dir) = export_rig(dir.path(), |_| {});
+        let stick = stick_dir.path();
+        let mixxx = rbl_mixxx_fixture::Fixture::new();
+        let first = mixxx.add_track("First", "A");
+        let second = mixxx.add_track("Second", "B");
+        mixxx.set_beat_grid(first, 500, 128.0);
+        mixxx.add_hot_cue(first, 0, 1_000, "intro", 0);
+        // Deliberately not the order they were added in.
+        let list = mixxx.add_playlist("Warm Up", 0, 0, &[second, first]);
+
+        let library = state.library().unwrap();
+        let selection = super::mixxx_selection(&state, &library, stick, &captured(stick), &mixxx.db, &format!("mixxx:p:{list}")).unwrap();
+
+        assert_eq!(selection.tracks.len(), 2);
+        assert!(selection.tracks.iter().all(|track| track.id == 0), "nothing here is in the library");
+        assert_eq!(selection.tracks[0].title, "Second", "Mixxx's own order");
+        assert_eq!(selection.tracks[1].title, "First");
+        assert_eq!(selection.playlists.len(), 1);
+        let playlist = &selection.playlists[0];
+        assert_eq!(playlist.name, "Warm Up");
+        assert_eq!(playlist.id, 0, "no library playlist is this one");
+        assert_eq!(playlist.track_indices, vec![0, 1]);
+        assert!(selection.keep_unlisted, "the stick's files are not the library's");
+        // The grid and the cue went with the track that has them.
+        assert_eq!(selection.tracks[1].bpm_x100, 12_800);
+        assert_eq!(selection.tracks[1].cues.as_ref().map(Vec::len), Some(1));
+        assert!(selection.tracks[1].analysis.iter().any(|(extension, _)| extension == "DAT"));
     }
 
     /// The same track asked for twice is put on the stick once.

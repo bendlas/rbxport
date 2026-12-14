@@ -85,7 +85,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), ImportGridError> {
 /// beat would add nothing and would only be wrong by a rounding error at the
 /// end of the track. A grid that carries its own beat times keeps them, one
 /// `PQTZ` entry each, numbered 1 to 4 across the bar.
-fn beats_of(grid: &ImportedGrid) -> Result<Vec<Beat>, ImportGridError> {
+pub fn beats_of(grid: &ImportedGrid) -> Result<Vec<Beat>, ImportGridError> {
     let tempo = u16::try_from(grid.bpm_x100).map_err(|_| {
         ImportGridError::Refused(format!("{} BPM×100 does not fit a beat grid", grid.bpm_x100))
     })?;

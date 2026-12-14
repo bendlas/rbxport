@@ -520,6 +520,14 @@ appropriate, rather than becoming an rbxport playlist. A true two-way *bind*
 it is Phase 4's writeback with a per-list origin record, and it should not be
 built until writeback is.
 
+Done as 6b (first half): **Send to device…** in the pane writes the list to a
+chosen stick — the tracks as files the library does not hold, the list as a
+playlist with no library id, Mixxx's grid and cues authored into an analysis
+file beside each track, and the waveform drawn from the audio. Nothing enters
+`master.db`. A `file:` id in an export now names a file
+(`ExportSelection`/`track_export_selection`), so Export Track of an Explorer
+loose file and a drag of any loose row onto a stick work too.
+
 Done as 6a: the `mixxx` rail section (after Preferences › Advanced turns
 Mixxx on and its library is read), the tree from `mixxx_library_at`, the pane
 `MixxxPane` over `mixxx_tracks`, and **Copy** — an import of one list with
@@ -535,6 +543,72 @@ library: **Change…**, **Forget**, **Add library…**. A library that cannot be
 read keeps its heading and the reason, so it can be repaired or removed
 instead of becoming invisible. The `Mixxx` / `Mixxx Crates` folders still
 exist in the File menu's whole-library import and not in a copy.
+
+### 6b step 4: the origin record (designed, not built)
+
+A stick written from a Mixxx list must say so, for three reasons, in the order
+they bite:
+
+1. **Cleanup.** `ExportSelection::for_stick_bound` with `delete_unlisted_music`
+   removes files the stick holds and the library does not. Every track of a
+   Mixxx send has `library_id == 0`, so a later sync with cleanup on would take
+   the whole list off the stick. That is wrong today, not just unpolished.
+2. **Read-back.** A stick's history and cues are brought back to the list they
+   came from. Without a record, they can only go into the library.
+3. **Re-export.** A second send of the same list should rewrite what the stick
+   already holds instead of adding a second copy beside it.
+
+Shape, on the stick's own record (`rbl_export::Manifest`):
+
+```rust
+pub struct Manifest {
+    // … existing fields …
+    /// Set when the stick was written from a Mixxx library rather than (or
+    /// as well as) this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mixxx: Option<MixxxRecord>,
+}
+
+pub struct MixxxRecord {
+    /// The `mixxxdb.sqlite` that was read, as an absolute path.
+    pub library: String,
+    /// `mixxx.schema.version` at the time.
+    pub schema: i64,
+}
+
+pub struct ManifestPlaylist {
+    // … existing fields …
+    /// The Mixxx list this playlist was written from, when it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mixxx_list: Option<MixxxListRef>,
+}
+
+/// `kind` is `"playlist"` or `"crate"`; `id` is Mixxx's own row id.
+pub struct MixxxListRef { pub kind: String, pub id: i64 }
+```
+
+**A path, not a fingerprint** `[ASSUME]`: Mixxx's database carries no
+uuid column we can rely on — `settings` holds the schema version and UI state,
+not an identity — so the record names the file it read. A library that has
+moved leaves the record pointing at nothing, which the read-back has to handle
+anyway ("which Mixxx library?" is a fair question), and a fingerprint of the
+track table would be both expensive to compute and unstable after any
+rescan. If a real identity turns up in Mixxx's schema, this is the one field
+to revisit.
+
+The rules the record implies:
+
+- **Cleanup** keeps any file whose playlist carries a `mixxx_list`, and any
+  track with `library_id == 0` that one of those playlists names — even if the
+  library has never heard of it.
+- **Re-export** matches a Mixxx track by `source` path (the manifest already
+  stores it) rather than by library id, so the same file is not written twice.
+- **Read-back** gains a destination: a stick whose record says
+  `mixxx_list` for the playlist offers "into Mixxx" beside "into the library",
+  and refuses with a reason when that `library` path is gone.
+
+Nothing of this is built. It lands with the fixture move (below), because a
+record about a Mixxx library can only be tested against one.
 
 ### 6b groundwork: what the writer already does, and what it does not
 
@@ -573,9 +647,10 @@ The work, in order:
    beats blob, cues from `cues` (types 1/2/4 only, as the import), positions in
    the units of `docs/reference/mixxx-interop.md`, authored into ANLZ. Offsets
    apply here exactly as they do on import.
-4. **Origin on the stick.** The DJ decided a stick written from a Mixxx list
-   records that origin now, so read-back can land in Mixxx later without a
-   re-export. The stick already carries rbxport's own manifest
+4. **Origin on the stick** — designed in "6b step 4" above, not built. Until
+   it is, a cleanup pass would take a Mixxx list's tracks off the stick, because
+   they have no library id. The DJ decided the record goes in now, so read-back
+   can land in Mixxx later without a re-export. The stick already carries rbxport's own manifest
    (`rbl_export::Manifest`) — the natural home: per playlist, the Mixxx
    library's identity (path-independent fingerprint, as `db_id` is for
    libraries) and the Mixxx playlist/crate id. Read-back then asks "who wrote

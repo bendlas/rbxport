@@ -1,0 +1,18 @@
+[package]
+name = "rbl-mixxx-fixture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "A Mixxx library built from scratch, for tests that read or export one."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# A fixture is a real SQLite file with Mixxx's own tables, so the reading code
+# is exercised rather than stubbed.
+rusqlite = { version = "0.40", features = ["bundled"] }
+rbl-mixxx = { path = "../rbl-mixxx" }
+tempfile = "3"
