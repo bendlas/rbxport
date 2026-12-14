@@ -352,6 +352,49 @@ the shared intermediate exist from phase 1.
 | Date added | `datetime_added` | `DateCreated` | Import where the writer allows it; otherwise leave as import time and say so. |
 | Waveform | Mixxx analysis blobs | ANLZ `PWV*` | Never imported. rbxport analyses it. |
 
+## Where this stands (2026-10, after Phase 6a)
+
+Shipped and in use:
+
+| piece | where |
+| --- | --- |
+| reader + report (`rbl-mixxx`) | `crates/rbl-mixxx`, `cargo run -p rbl-mixxx --example report -- <mixxxdb.sqlite>` |
+| one-shot import (whole library or ticked lists) | File › Import Mixxx Library…, `src-tauri/src/mixxx_import.rs` |
+| Mixxx as a source on the rail: several libraries, remembered in Preferences, Change…/Forget/Add library… | `src/app/App.tsx`, `src/views/mixxx/MixxxPane.tsx` |
+| copy one list into the Playlists root, severing the link | `rbl_mixxx::collection_at_root` + `import_mixxx(at_root)` |
+| rows select, show their facts, load onto a deck, drag (deck / playlist / stick) | `src/lib/mixxxRow.ts` — loose `file:` ids |
+| keep-the-grid import | `AnalysisSettings.keep_grid`, Preferences › Analysis |
+
+Still open, in the order the plan recommends — but the DJ's answer decides:
+
+1. **Phase 6b — send a Mixxx list to a stick without importing it.** The one
+   visible action of the settled design that does not exist. The work is a
+   *foreign-track export* path: `export_tracks_to_device` and the USB writer
+   build the stick's database from a `master.db` snapshot, so a track rbxport
+   does not hold cannot be written at all today. Needed: a track source the
+   writer can be handed (audio path, metadata, an authored ANLZ, no library
+   row), the stick's own row ids assigned by the writer, and a decision on what
+   the stick records about the list's origin (see 3). Large: new export path,
+   not a flag on the old one.
+2. **Phase 4 — writeback** (play counts → ratings → cues → grid → gain). This
+   is the DJ's original "later" want: adjustments made in rbxport going back to
+   Mixxx. Needs the sidecar identity/merge-base (design §7), a three-way merge
+   per field, a conflict view, the Mixxx-closed guard and a backup. Also the
+   only thing that would make a two-way bind meaningful.
+3. **Read-back routing.** A stick written from a Mixxx list should read its
+   history/cues back into Mixxx. Depends on 1 (the stick must record which
+   lists are Mixxx's) and is close to 4.
+4. **Phase 0 — offsets.** Everything still ships at zero, tagged `[UNKNOWN]`.
+   Measuring needs a person at a scratch Mixxx profile (~15 min, recipe in
+   `docs/reference/mixxx-interop.md`); headless Mixxx will not scan or analyse.
+5. **Phase 5 — verify an export in Mixxx 2.5.6** (`/nix/store/0gf0wgwkfhr70z6slgazs6hl38kl8b44-mixxx-2.5.6/bin/mixxx`):
+   export a set to a stick, open it, check playlists, grids, cues, keys. Cheap,
+   mechanical, and the cheapest live probe of the offset question.
+6. **Small 6a leftovers**, none blocking: the pane has no sorting or paging
+   (Mixxx's order only), no waveform/grid for a Mixxx row on the deck, the Sync
+   Manager's Mixxx column is still there (to retire once the rail has proved
+   itself), and the pane's rows do not appear in the Info panel by design.
+
 ## Phases
 
 ### Phase 0 — fixtures and evidence (small, blocking) — fixture done, offsets outstanding
