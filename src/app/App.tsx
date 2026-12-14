@@ -33,8 +33,8 @@ import type { TrackSearchField } from "@/lib/search";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { droppedFilePaths, getBackend, rememberDroppedFileLocations, subscribeNativeFileDrops } from "@/ipc/client";
 import type {
-  Backend, DeckId, DeckTick, Device, ImportReport, LibraryProblem, LibrarySummary, MixxxLibrary, RowDto, SortColumn, TrackField,
-  TreeNode, ViewSpec,
+  Backend, DeckId, DeckTick, Device, ImportReport, LibraryProblem, LibrarySummary, MixxxLibrary, MixxxTrack, RowDto,
+  SortColumn, TrackField, TreeNode, ViewSpec,
 } from "@/ipc/types";
 import { TREE_ROOT } from "@/ipc/types";
 import { TrackTable, type TrackDrag } from "@/views/browser/TrackTable";
@@ -145,6 +145,7 @@ import { MixerStrip } from "@/views/player/MixerStrip";
 import { DualZoom } from "@/views/player/DualDeck";
 import type { PreferencesTarget } from "@/views/settings/Preferences";
 import { MIXXX_DEFAULT_LIBRARY } from "@/lib/preferences";
+import { rowFromMixxxTrack } from "@/lib/mixxxRow";
 import { PreferencesProvider, usePreferencesStore } from "@/store/usePreferences";
 import type { PreferencePane } from "@/lib/preferences";
 import { answer, deckNumber, setPlaying, whenLoaded, withSetting, type ScriptHandler } from "@/lib/scripting";
@@ -2814,6 +2815,17 @@ function AppBody() {
    * Mixxx — it is an rbxport playlist from then on — so it lands among the
    * DJ's own lists rather than in a folder of Mixxx's.
    */
+  /**
+   * A Mixxx row onto a deck: the file is the row, and the deck's own load
+   * takes a loose `file:` id, so nothing about this track has to be in the
+   * library for it to play. Nothing is written — a load is not an edit — and
+   * the analysis a library track would get on load is skipped: there is no
+   * row for it to be written to, and Mixxx's own grid is Mixxx's.
+   */
+  const loadMixxxTrack = useCallback(async (track: MixxxTrack, deck: DeckId) => {
+    await loadOnto(deck, deck === "b" ? setPlayerTrackB : setPlayerTrack, rowFromMixxxTrack(track));
+  }, [loadOnto]);
+
   const [mixxxCopying, setMixxxCopying] = useState(false);
   const copyMixxxList = useCallback(async (node: TreeNode) => {
     const one = mixxxLibraries[mixxxIndexOf(node.id) ?? -1];
@@ -4103,6 +4115,7 @@ function AppBody() {
             onForget={() => forgetMixxxLibrary(mixxxIndexOf(mixxxSelection.node.id) ?? 0)}
             onAdd={() => { void pickMixxxLibrary(null); }}
             onCopy={(node) => { void copyMixxxList(node); }}
+            onLoad={(track, deck) => { void loadMixxxTrack(track, deck); }}
             copying={mixxxCopying}
             readOnly={readOnly}
           />

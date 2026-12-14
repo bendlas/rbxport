@@ -68,8 +68,11 @@
   font-size: var(--f-size-xs);
 }
 
-.row:not([data-head]) { border-bottom: 1px solid var(--c-black); }
+.row:not([data-head]) { border-bottom: 1px solid var(--c-black); cursor: default; }
 .row[data-head] { color: var(--c-text-dim); font-weight: bold; }
+.row[data-chosen] { background: var(--c-select); }
+.row:not([data-head]):hover:not([data-chosen]) { background: var(--c-button); }
+.row:focus-visible { outline: 1px solid var(--c-text); outline-offset: -1px; }
 
 .row > span {
   overflow: hidden;
@@ -100,15 +103,70 @@
 .intro p { margin: 0 0 10px; max-width: 60ch; }
 .where { color: var(--c-text-dim); font-size: var(--f-size-xs); word-break: break-all; }
 
-/* A heading's own actions: how a library is changed, forgotten or added. */
+/* A heading's own actions: how a library is changed, forgotten or added.
+   Sized and coloured as the list header's Copy, so the pane has one kind of
+   button rather than two. */
 .action {
-  margin-left: 8px;
-  padding: 2px 10px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--radius-sm);
-  background: var(--c-surface-2);
-  color: inherit;
+  align-self: center;
+  flex: none;
+  height: 18px;
+  padding: 0 10px;
+  border: 1px solid var(--c-raised);
+  background: var(--c-raised);
+  color: var(--c-text);
   font: inherit;
-  cursor: pointer;
+  font-size: var(--f-size-xs);
+  cursor: default;
 }
-.action:hover { background: var(--c-surface-3); }
+.action:hover { background: var(--c-button); }
+.action:focus-visible { outline: 1px solid var(--c-text); outline-offset: -2px; }
+
+/* The list and the selected row's facts, side by side: Mixxx's own rows have
+   no Info panel of their own, since nothing about them is in this library. */
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.details {
+  flex: none;
+  width: 240px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-left: 1px solid var(--c-raised);
+  background: var(--c-panel);
+}
+.detailsTitle {
+  margin: 0 0 6px;
+  font-size: var(--f-size-device);
+  font-weight: bold;
+}
+.detailsLine {
+  margin: 0 0 2px;
+  color: var(--c-text-dim);
+  font-size: var(--f-size-xs);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 8px;
+  margin: 10px 0;
+  font-size: var(--f-size-xs);
+}
+.facts dt { color: var(--c-text-dim); }
+.facts dd {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.detailsActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}

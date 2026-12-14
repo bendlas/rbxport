@@ -135,6 +135,59 @@ describe("MixxxPane", () => {
     expect(onForget).toHaveBeenCalled();
   });
 
+  it("selects a row, says what it is, and puts it on a deck", async () => {
+    const onLoad = vi.fn();
+    act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} onLoad={onLoad} />));
+    await settle();
+    const rows = container.querySelectorAll<HTMLElement>("[role=row]:not([data-head])");
+    act(() => rows[0]?.click());
+    // The selection stands in for the Info panel, which reads library rows.
+    expect(rows[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(container.textContent).toContain("Load Deck 1");
+    const deckOne = [...container.querySelectorAll("button")].find((one) => one.textContent === "Load Deck 1");
+    act(() => deckOne?.click());
+    expect(onLoad).toHaveBeenCalledWith(TRACKS[0], "a");
+    const deckTwo = [...container.querySelectorAll("button")].find((one) => one.textContent === "Load Deck 2");
+    act(() => deckTwo?.click());
+    expect(onLoad).toHaveBeenCalledWith(TRACKS[0], "b");
+  });
+
+  it("loads a row on deck 1 on a double-click, as a browser list does", async () => {
+    const onLoad = vi.fn();
+    act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} onLoad={onLoad} />));
+    await settle();
+    const rows = container.querySelectorAll<HTMLElement>("[role=row]:not([data-head])");
+    act(() => rows[0]?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    expect(onLoad).toHaveBeenCalledWith(TRACKS[0], "a");
+  });
+
+  it("refuses to load a file that is not on this machine", async () => {
+    const onLoad = vi.fn();
+    act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} onLoad={onLoad} />));
+    await settle();
+    const rows = container.querySelectorAll<HTMLElement>("[role=row]:not([data-head])");
+    act(() => rows[1]?.click());
+    act(() => rows[1]?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    expect(onLoad).not.toHaveBeenCalled();
+    const buttons = [...container.querySelectorAll("button")].filter((one) => one.textContent?.startsWith("Load"));
+    expect(buttons).toHaveLength(2);
+    expect(buttons.every((one) => one.hasAttribute("disabled"))).toBe(true);
+  });
+
+  it("moves the selection with the arrow keys and loads with Enter", async () => {
+    const onLoad = vi.fn();
+    act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} onLoad={onLoad} />));
+    await settle();
+    const rows = container.querySelectorAll<HTMLElement>("[role=row]:not([data-head])");
+    act(() => rows[0]?.click());
+    act(() => rows[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+    expect(rows[1]?.getAttribute("aria-selected")).toBe("true");
+    // Back up to the one that is on this machine, then Enter loads it.
+    act(() => rows[1]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })));
+    act(() => rows[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(onLoad).toHaveBeenCalledWith(TRACKS[0], "a");
+  });
+
   it("refuses the copy in a read-only library rather than starting one", async () => {
     const onCopy = vi.fn();
     act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} onCopy={onCopy} readOnly />));

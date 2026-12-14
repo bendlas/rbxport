@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { getBackend } from "@/ipc/client";
-import type { MixxxTrack, TreeNode } from "@/ipc/types";
+import type { DeckId, MixxxTrack, TreeNode } from "@/ipc/types";
 import { errorMessage } from "@/lib/errorMessage";
 import styles from "./MixxxPane.module.css";
 
@@ -43,6 +43,9 @@ export interface MixxxPaneProps {
   problem?: string | undefined;
   /** Copy this node's list into the library. */
   onCopy: (node: TreeNode) => void;
+  /** Put one of the list's tracks on a deck. The row is Mixxx's, so the deck
+   *  is given the file — the same way the Explorer hands over a loose one. */
+  onLoad?: ((track: MixxxTrack, deck: DeckId) => void) | undefined;
   /** Point this library's entry at another file. */
   onChange?: (() => void) | undefined;
   /** Stop showing this library, here and on the next start. */
@@ -56,10 +59,14 @@ export interface MixxxPaneProps {
 }
 
 export function MixxxPane({
-  path, node, library, list, count = 1, problem, onCopy, onChange, onForget, onAdd, copying = false, readOnly = false,
+  path, node, library, list, count = 1, problem, onCopy, onLoad, onChange, onForget, onAdd,
+  copying = false, readOnly = false,
 }: MixxxPaneProps) {
   const [tracks, setTracks] = useState<MixxxTrack[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // Which row is selected. Selecting is what fills the details column and
+  // what a double-click or Enter loads; it writes nothing anywhere.
+  const [chosen, setChosen] = useState<number | null>(null);
   // The heading is not a list: it says what is behind it and how to pick one.
   const heading = node.kind === "mixxxLibrary";
 
@@ -68,6 +75,7 @@ export function MixxxPane({
     let live = true;
     setTracks(null);
     setFailure(null);
+    setChosen(null);
     void (async () => {
       try {
         const backend = await getBackend();
@@ -89,6 +97,19 @@ export function MixxxPane({
     return count;
   }, [tracks]);
   const copyLabel = node.kind === "mixxxFolder" ? "Copy to Playlists" : "Copy Playlist to Playlists";
+  const selected = tracks?.find((track) => track.id === chosen) ?? null;
+  const load = (track: MixxxTrack | null, deck: DeckId) => {
+    if (track === null || track.missing || onLoad === undefined) return;
+    onLoad(track, deck);
+  };
+  /** Moving with the arrow keys selects, as a browser list does. */
+  const move = (from: number, by: number) => {
+    const rows = tracks ?? [];
+    if (rows.length === 0) return;
+    const at = Math.min(rows.length - 1, Math.max(0, from + by));
+    const next = rows[at];
+    if (next !== undefined) setChosen(next.id);
+  };
 
   if (heading) {
     return (
@@ -166,6 +187,7 @@ export function MixxxPane({
       {failure !== null ? (
         <p className={styles.failure} role="alert">{failure}</p>
       ) : (
+        <div className={styles.body}>
         <div className={styles.table} role="table" aria-label={`${node.name} tracks`}>
           <div className={styles.row} data-head role="row">
             <span role="columnheader">#</span>
@@ -181,10 +203,27 @@ export function MixxxPane({
               key={track.id}
               className={styles.row}
               role="row"
+              tabIndex={0}
+              aria-selected={track.id === chosen}
               data-missing={track.missing || undefined}
+              data-chosen={track.id === chosen || undefined}
               // Mixxx's own path is the only place this track is: it is the
               // one thing the row can say about a file that is not here.
               title={track.missing ? `Not on this machine: ${track.path}` : track.path}
+              onClick={() => setChosen(track.id)}
+              onDoubleClick={() => load(track, "a")}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  load(track, "a");
+                } else if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  move(index, 1);
+                } else if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  move(index, -1);
+                }
+              }}
             >
               <span role="cell" className={styles.number}>{index + 1}</span>
               <span role="cell" className={styles.title}>{track.title || "—"}</span>
@@ -198,6 +237,43 @@ export function MixxxPane({
           {tracks !== null && tracks.length === 0 ? (
             <p className={styles.empty}>This list has no tracks.</p>
           ) : null}
+        </div>
+        {selected === null ? null : (
+          <aside className={styles.details} aria-label={`${selected.title || "Mixxx track"} details`}>
+            <h3 className={styles.detailsTitle}>{selected.title || "—"}</h3>
+            <p className={styles.detailsLine}>{selected.artist || "—"}</p>
+            <p className={styles.detailsLine}>{selected.album || "—"}</p>
+            <dl className={styles.facts}>
+              <dt>BPM</dt><dd>{selected.bpm === null ? "—" : selected.bpm.toFixed(2)}</dd>
+              <dt>Key</dt><dd>{selected.key ?? "—"}</dd>
+              <dt>Time</dt><dd>{clock(selected.lengthMs)}</dd>
+              <dt>File</dt><dd title={selected.path}>{selected.path}</dd>
+            </dl>
+            {selected.missing ? (
+              <p className={styles.failure} role="alert">This file is not on this machine.</p>
+            ) : null}
+            <div className={styles.detailsActions}>
+              <button
+                type="button"
+                className={styles.copy}
+                disabled={selected.missing || onLoad === undefined}
+                title={selected.missing ? "The file is not on this machine." : "Load this track on deck 1"}
+                onClick={() => load(selected, "a")}
+              >
+                Load Deck 1
+              </button>
+              <button
+                type="button"
+                className={styles.copy}
+                disabled={selected.missing || onLoad === undefined}
+                title={selected.missing ? "The file is not on this machine." : "Load this track on deck 2"}
+                onClick={() => load(selected, "b")}
+              >
+                Load Deck 2
+              </button>
+            </div>
+          </aside>
+        )}
         </div>
       )}
     </section>

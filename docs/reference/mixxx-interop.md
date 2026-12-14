@@ -334,5 +334,27 @@ top level with no `Mixxx` / `Mixxx Crates` folders — a copy severs its link to
 Mixxx, so nothing about where it came from is kept. Without it, the Sync
 Manager's import keeps the two folders.
 
+### Rows
+
+A Mixxx row is not a library row, so it cannot be edited, rated or added to a
+playlist as itself; what it can do is play. Clicking a row selects it and the
+pane shows what Mixxx knows about it beside the list; double-click or Enter
+puts it on deck 1, and the details column has **Load Deck 1** / **Load Deck 2**.
+A row whose file is not on this machine refuses both and says so.
+
+`src/lib/mixxxRow.ts` builds the row a deck needs with the id `file:<path>` —
+the same loose id the Explorer gives a file the library does not hold, which
+`rbl_index::Library::audio_path_of` resolves straight to the path. So a deck
+plays a Mixxx track with nothing about it in `master.db`, and no command had to
+learn about Mixxx. What the row does *not* carry is analysis: `analysed` is 0
+and there is no ANLZ, so the waveform is the file's own (or none) and Mixxx's
+grid is not drawn. Such a row also has no Info panel of this library's — hence
+the pane's own details column instead of the usual one.
+
+Adding a Mixxx row to a playlist is not offered yet: a `file:` id added to a
+playlist imports the file first (`importLoose`), which would silently turn a
+copy of one track into a library track. When that is wanted it should be a
+deliberate action, not a drop.
+
 Removing a list is not offered: the pane browses and copies. Writeback to
 Mixxx is a later phase (`docs/plans/mixxx-interop.md`).
