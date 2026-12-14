@@ -634,6 +634,20 @@ export interface Backend {
    * deleteUnlistedMusic is enabled.
    */
   exportTracksToDevice(tracks: string[], destination: string, defaults?: StickDefaults, compatibilityFormat?: "wav" | "aiff" | "mp3", xdjR1Support?: boolean): Promise<ExportReport>;
+  /**
+   * Sends one Mixxx list to a USB as it stands: its tracks as files the
+   * library does not hold, its list as a playlist with no library id, and
+   * Mixxx's beat grid and cues in the analysis beside each track. Nothing is
+   * added to the library.
+   */
+  exportMixxxList(
+    path: string,
+    list: string,
+    destination: string,
+    defaults?: StickDefaults,
+    compatibilityFormat?: "wav" | "aiff" | "mp3",
+    xdjR1Support?: boolean,
+  ): Promise<ExportReport>;
 
   /**
    * rekordbox's reference browse categories and sort options: what a

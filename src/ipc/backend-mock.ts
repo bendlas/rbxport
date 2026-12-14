@@ -2626,6 +2626,14 @@ export function createMockBackend(options: MockOptions = {}): Backend {
       return mockExport(destination, () => writeTo(device, (syncSelections.get(destination) ?? []).map(p => p.libraryId), defaults));
     },
 
+    // A Mixxx list is not in the mock's library at all: the same answer an
+    // export of loose tracks gives, counted from the list's tracks.
+    exportMixxxList: (_path, _list, destination, defaults) => {
+      const device = devices.find((d) => d.path === destination);
+      if (!device) return Promise.reject(new Error("That device is no longer connected."));
+      return mockExport(destination, () => writeTo(device, (syncSelections.get(destination) ?? []).map(p => p.libraryId), defaults));
+    },
+
     // No windows in a browser: the shell draws the manager over itself.
     openReportWindow: () => wait(false),
     reportAttachment: () => wait("System information\nBrowser preview\n\nApplication log\nNo application log available.\n"),

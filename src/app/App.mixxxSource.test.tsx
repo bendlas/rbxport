@@ -31,6 +31,7 @@ let host: HTMLDivElement;
 let root: Root;
 let mixxxTracks: ReturnType<typeof vi.fn>;
 let importMixxx: ReturnType<typeof vi.fn>;
+let exportMixxxList: ReturnType<typeof vi.fn>;
 let defaultLibrary: ReturnType<typeof vi.fn>;
 let libraryAt: ReturnType<typeof vi.fn>;
 /** The listeners App waits on before the library is its own. */
@@ -63,6 +64,10 @@ beforeEach(() => {
     { id: 1, title: "First", artist: "A", album: "One", bpm: 174, key: "F#m", lengthMs: 300_000, path: "/Music/first.flac", missing: false },
   ]));
   importMixxx = vi.fn(() => Promise.resolve({ imported: 1, existing: 0, skipped: [], playlists: 1, cues: 0, tracks: [] }));
+  exportMixxxList = vi.fn(() => Promise.resolve({
+    tracks: 1, playlists: 1, bytesCopied: 1_000, analysisFiles: 1, reused: 0, removed: 0,
+    tracksAdded: 1, tracksUpdated: 0, playlistsAdded: 1, playlistsRemoved: 0, skipped: [], failed: [], verified: true,
+  }));
   ready = new Set();
   defaultLibrary = vi.fn(() => Promise.resolve(MIXXX_PATH));
   libraryAt = vi.fn(() => Promise.resolve({
@@ -80,6 +85,7 @@ beforeEach(() => {
     mixxxLibraryAt: libraryAt,
     mixxxTracks,
     importMixxx,
+    exportMixxxList,
     onLibraryReady: (listener: () => void) => {
       ready.add(listener);
       return () => ready.delete(listener);
@@ -150,6 +156,27 @@ describe("the Mixxx source", () => {
     await act(() => vi.waitFor(() => expect(importMixxx).toHaveBeenCalled()));
     // `atRoot`: a copy is a playlist of the DJ's, not one filed under Mixxx.
     expect(importMixxx).toHaveBeenCalledWith(MIXXX_PATH, ["mixxx:p:1"], expect.any(Function), true);
+  });
+
+  it("sends a list to the stick the DJ picks, keeping Mixxx's grid and cues", async () => {
+    await mountWithMixxx(true);
+    await flush(() => railButton("Mixxx")?.click());
+    await act(() => vi.waitFor(() => expect(document.body.textContent).toContain("Set")));
+    const row = [...document.querySelectorAll<HTMLElement>("[role=treeitem]")]
+      .find((item) => item.textContent?.trim() === "Set");
+    await flush(() => row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    await act(() => vi.waitFor(() => expect(document.body.textContent).toContain("First")));
+
+    const send = [...document.querySelectorAll("button")].find((button) => button.textContent === "Send to device…");
+    expect(send).toBeDefined();
+    await flush(() => send?.click());
+    const stick = document.querySelector<HTMLButtonElement>('[aria-label="Send to device"] button');
+    expect(stick?.textContent).toBe("DJ STICK");
+    await flush(() => stick?.click());
+    await act(() => vi.waitFor(() => expect(exportMixxxList).toHaveBeenCalled()));
+    // The MiXXX library, the list alone and the stick: no library id, so
+    // nothing of this is in the DJ's library.
+    expect(exportMixxxList.mock.calls[0]?.slice(0, 3)).toEqual([MIXXX_PATH, "mixxx:p:1", "/Volumes/DJ STICK"]);
   });
 
   it("reads the libraries Preferences stored, so a restart opens them again", async () => {

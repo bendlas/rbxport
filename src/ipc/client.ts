@@ -465,6 +465,8 @@ async function realBackend(): Promise<Backend> {
       }),
     exportTracksToDevice: (tracks, destination, defaults, compatibilityFormat, xdjR1Support) =>
       invoke<ExportReport>("export_tracks_to_device", { tracks, destination, defaults: defaults ?? null, compatibilityFormat: compatibilityFormat ?? null, xdjR1Support: xdjR1Support ?? false }),
+    exportMixxxList: (path, list, destination, defaults, compatibilityFormat, xdjR1Support) =>
+      invoke<ExportReport>("export_mixxx_list", { path, list, destination, defaults: defaults ?? null, compatibilityFormat: compatibilityFormat ?? null, xdjR1Support: xdjR1Support ?? false }),
     referenceStickSettings: () => invoke<ReferenceStickSettings>("reference_stick_settings"),
     listDevices: () => invoke<Device[]>("list_devices"),
     onExportProgress: (listener) => subscribe<ExportProgress>("export:progress", listener),

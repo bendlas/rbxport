@@ -144,6 +144,17 @@
   cursor: default;
 }
 .action:hover { background: var(--c-button); }
+.action:disabled { color: var(--c-text-dim); cursor: default; }
+/* The sticks a list can be sent to, under the heading: a row of the pane's
+   own buttons rather than a menu of its own. */
+.sticks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-gap-xs);
+  align-items: center;
+  padding: var(--s-pad-sm);
+  border-bottom: 1px solid var(--c-line);
+}
 .action:focus-visible { outline: 1px solid var(--c-text); outline-offset: -2px; }
 
 /* The list and the selected row's facts, side by side: Mixxx's own rows have

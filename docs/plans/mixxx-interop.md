@@ -520,6 +520,14 @@ appropriate, rather than becoming an rbxport playlist. A true two-way *bind*
 it is Phase 4's writeback with a per-list origin record, and it should not be
 built until writeback is.
 
+Done as 6b (first half): **Send to device…** in the pane writes the list to a
+chosen stick — the tracks as files the library does not hold, the list as a
+playlist with no library id, Mixxx's grid and cues authored into an analysis
+file beside each track, and the waveform drawn from the audio. Nothing enters
+`master.db`. A `file:` id in an export now names a file
+(`ExportSelection`/`track_export_selection`), so Export Track of an Explorer
+loose file and a drag of any loose row onto a stick work too.
+
 Done as 6a: the `mixxx` rail section (after Preferences › Advanced turns
 Mixxx on and its library is read), the tree from `mixxx_library_at`, the pane
 `MixxxPane` over `mixxx_tracks`, and **Copy** — an import of one list with
@@ -573,9 +581,10 @@ The work, in order:
    beats blob, cues from `cues` (types 1/2/4 only, as the import), positions in
    the units of `docs/reference/mixxx-interop.md`, authored into ANLZ. Offsets
    apply here exactly as they do on import.
-4. **Origin on the stick.** The DJ decided a stick written from a Mixxx list
-   records that origin now, so read-back can land in Mixxx later without a
-   re-export. The stick already carries rbxport's own manifest
+4. **Origin on the stick** — not written yet. The DJ decided a stick written
+   from a Mixxx list records that origin now, so read-back can land in Mixxx
+   later without a re-export. Today the stick's record is rbxport's own, which
+   means a later cleanup pass would take the foreign tracks away. The stick already carries rbxport's own manifest
    (`rbl_export::Manifest`) — the natural home: per playlist, the Mixxx
    library's identity (path-independent fingerprint, as `db_id` is for
    libraries) and the Mixxx playlist/crate id. Read-back then asks "who wrote

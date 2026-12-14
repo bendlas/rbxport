@@ -229,6 +229,33 @@ describe("MixxxPane", () => {
     expect(titles()).toEqual(["First", "Second"]);
   });
 
+  it("sends the list to a stick the DJ picks, and only when one is asked for", async () => {
+    const sent = vi.fn();
+    act(() => root.render(
+      <MixxxPane
+        path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}}
+        devices={[{ path: "/Volumes/DJ STICK", name: "DJ STICK" }]} onSend={sent}
+      />,
+    ));
+    await settle();
+    // No stick list until the action is used: the pane is about the library.
+    expect(container.querySelector('[aria-label="Send to device"]')).toBeNull();
+    const send = [...container.querySelectorAll("button")].find((one) => one.textContent === "Send to device…");
+    expect(send).toBeDefined();
+    act(() => send?.click());
+    const stick = container.querySelector('[aria-label="Send to device"] button');
+    expect(stick?.textContent).toBe("DJ STICK");
+    act(() => (stick as HTMLButtonElement).click());
+    expect(sent).toHaveBeenCalledWith("/Volumes/DJ STICK");
+    expect(container.querySelector('[aria-label="Send to device"]')).toBeNull();
+  });
+
+  it("offers no send when no stick is connected", async () => {
+    act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} onSend={() => {}} devices={[]} />));
+    await settle();
+    expect([...container.querySelectorAll("button")].some((one) => one.textContent === "Send to device…")).toBe(false);
+  });
+
   it("refuses the copy in a read-only library rather than starting one", async () => {
     const onCopy = vi.fn();
     act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} onCopy={onCopy} readOnly />));

@@ -547,6 +547,31 @@ fn analyse_file_with(
     Ok((analysis, waves, duration_secs))
 }
 
+/// The waveforms a track's analysis would carry, and the file's length, from
+/// the audio alone: what a track that is not in the library needs when its
+/// grid and cues come from somewhere else.
+///
+/// Nothing is analysed — no tempo, no key, no level — so this is the decode
+/// and the waveform pass only, which is what an export of a track rekordbox
+/// never saw has to do before it can write an analysis file for it.
+pub(crate) fn waves_of(path: &std::path::Path) -> AppResult<(rbl_anlz::RekordboxWaves, f64)> {
+    let mut stream = rbl_audio::MonoStream::open(path).map_err(|e| decode_error(&e))?;
+    let rate = stream.sample_rate();
+    let mut creator = rbl_analysis::wave_creator::WaveCreator::new(rate);
+    if let Some(frames) = stream.expected_frames() {
+        creator.reserve(frames);
+    }
+    let mut counted: u64 = 0;
+    while let Some((_, frames)) = stream.next_frames() {
+        creator.push(frames);
+        counted += u64::try_from(frames.len()).unwrap_or(0);
+    }
+    let waves = creator.finish();
+    #[allow(clippy::cast_precision_loss, reason = "a sample count well inside f64's exact range")]
+    let duration_secs = counted as f64 / f64::from(rate.max(1));
+    Ok((rekordbox_waves(waves), duration_secs))
+}
+
 /// The analyser's waveforms as the file author takes them: the same payloads.
 fn rekordbox_waves(waves: rbl_analysis::wave_creator::Waves) -> rbl_anlz::RekordboxWaves {
     rbl_anlz::RekordboxWaves {

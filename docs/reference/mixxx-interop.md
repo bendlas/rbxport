@@ -416,7 +416,41 @@ consequences that has always had:
   if the track is in the library.
 
 So a drag is the deliberate action that turns a Mixxx track into a library
-track; nothing about the copy imports by itself.
+track; nothing about the copy imports by itself. Dropped on a **device** it is
+copied there as a loose file, which is the same thing the Explorer's loose rows
+do.
+
+## Sending a list to a stick
+
+**Send to device…** in a list's heading, then the stick. The result is a USB
+player's stick holding the list as it stands, and **nothing in `master.db`**:
+
+- every track becomes a `SourceTrack` with `id: 0` — a file the library does
+  not hold. Its tags are read from the file; Mixxx's title, artist, album,
+  genre, key, comment, rating and colour win where Mixxx has them.
+- Mixxx's **grid and cues** are authored into a `.DAT` / `.EXT` / `.2EX` by
+  `rbl_anlz::encode::author_foreign`: `PQTZ` from `ImportedGrid` (through
+  `rbl_export::import_grid::beats_of`, so a constant grid is the one beat
+  rekordbox needs), `PCOB`/`PCO2` from the cues — memory and A–C in the `.DAT`,
+  D–P in the `.EXT`. Cue colours are left at their default: Mixxx's hot-cue
+  colour is a table index and a player's is a code.
+- the **waveform** is ours, drawn from the audio (`analysis::waves_of`, a
+  decode and nothing else — no tempo, no key).
+- the **list** becomes a `SourcePlaylist` with `id: 0`, so no library playlist
+  is involved; the folder over Mixxx's lists keeps its name if the folder was
+  what was sent.
+- the stick's **record** is rbxport's own (`Manifest`), so the stick can be
+  synced again from this library — but its foreign tracks are not in that
+  library, and a cleanup pass would remove them. Recording the list's Mixxx
+  origin is the next piece of 6b, and it is what a read-back needs.
+
+`export_mixxx_list(path, list, destination, defaults, compatibility, rxdjR1)`
+is the command; `list` is the same tree id the pane holds (`mixxx:p:<id>`,
+`mixxx:c:<id>` or a folder over one kind).
+
+The same export path now accepts `file:<path>` ids at all — before this they
+were parsed as numbers and dropped, so **Export Track** of an Explorer loose
+file wrote nothing, as did a drag of one onto a device.
 
 Removing a list is not offered: the pane browses and copies. Writeback to
 Mixxx is a later phase (`docs/plans/mixxx-interop.md`).
