@@ -524,7 +524,8 @@ Done as 6a: the `mixxx` rail section (after Preferences › Advanced turns
 Mixxx on and its library is read), the tree from `mixxx_library_at`, the pane
 `MixxxPane` over `mixxx_tracks`, and **Copy** — an import of one list with
 `at_root`, so the copy lands among the DJ's playlists with no folder and no
-link. **Send to a device** is 6b; nothing of it exists yet.
+link. **Send to a device** is 6b; nothing of it exists yet — the groundwork is
+the section below.
 
 Several libraries, and a location that survives a restart: which libraries the
 section holds is `advanced.mixxxLibraries` in Preferences — paths, plus
@@ -534,6 +535,56 @@ library: **Change…**, **Forget**, **Add library…**. A library that cannot be
 read keeps its heading and the reason, so it can be repaired or removed
 instead of becoming invisible. The `Mixxx` / `Mixxx Crates` folders still
 exist in the File menu's whole-library import and not in a copy.
+
+### 6b groundwork: what the writer already does, and what it does not
+
+Read before writing any of it:
+
+- The stick writer's unit of work is `rbl_export::SourceTrack`
+  (`crates/rbl-export/src/lib.rs:210`). It already carries everything a
+  foreign track needs: `source_path`, the metadata fields, `cues:
+  Option<Vec<ExportCue>>` and `analysis: Vec<(String, Vec<u8>)>` — the ANLZ
+  bytes to copy — and `id: u64`, documented as "`djmdContent.ID`, or 0 for a
+  file that is not in the library".
+- What blocks a foreign track is only the selection step:
+  `export_tracks_to_device` (`src-tauri/src/commands.rs:1823`) parses its ids
+  as `u64` (`filter_map(|t| t.parse().ok())`), so a `file:` id is silently
+  dropped, and `ExportSelection::from_sources` builds `SourceTrack`s from
+  `rbl_index::Library` rows. So "Export Track" of an Explorer loose file does
+  not work either — this is one gap, not two.
+- Authoring ANLZ from a grid already exists on the import side:
+  `rbl_export::import_grid` writes a grid into the library's ANLZ, and the
+  keep-grid import (`AnalysisSettings.keep_grid`) rebuilds a waveform around
+  an existing grid. Authoring has to run the other way: ExportCue list +
+  beat grid in memory → PCO2/PCOB bytes.
+
+The work, in order:
+
+1. **A foreign track in a selection.** Give `ExportSelection` a way to take
+   `Vec<ForeignTrack>` (path, Mixxx metadata, cues, grid) next to the library
+   ids, each becoming a `SourceTrack` with `id: 0`, `analysis` held in memory,
+   and its own `device` identity rule. `keep_unlisted` already covers "the
+   stick holds these as well as its playlists".
+2. **Ids that name a file.** `export_tracks_to_device` accepts `file:<path>`
+   ids and turns them into 1's foreign tracks (metadata read from the file's
+   tags, as `loose_row` does for the Explorer), so the existing Export Track
+   and drop-on-a-stick paths start working for loose files too.
+3. **Mixxx's analysis onto the stick.** From the Mixxx library: grid from the
+   beats blob, cues from `cues` (types 1/2/4 only, as the import), positions in
+   the units of `docs/reference/mixxx-interop.md`, authored into ANLZ. Offsets
+   apply here exactly as they do on import.
+4. **Origin on the stick.** The DJ decided a stick written from a Mixxx list
+   records that origin now, so read-back can land in Mixxx later without a
+   re-export. The stick already carries rbxport's own manifest
+   (`rbl_export::Manifest`) — the natural home: per playlist, the Mixxx
+   library's identity (path-independent fingerprint, as `db_id` is for
+   libraries) and the Mixxx playlist/crate id. Read-back then asks "who wrote
+   this list", not "what does this stick hold".
+5. **The pane's action.** "Send to a device" on a list (a menu of connected
+   devices) and a drag of a *list* node onto a stick, both over 4.
+
+Not part of it: importing the tracks into `master.db` (the point of the
+action is that they stay Mixxx's), and paging/sorting in the pane (done).
 
 What 6b still needs:
 
