@@ -106,7 +106,7 @@ import { stepMasterGain, toggleMute } from "@/lib/volume";
 import { clampWidth, infoBounds, TREE_BOUNDS } from "@/lib/splitter";
 import { exportSummary } from "@/lib/exportSummary";
 import { prepareDevicePlaylistDrop } from "@/lib/devicePlaylistDrop";
-import { deviceId, devicePath, renamedDevice } from "@/lib/devices";
+import { deviceId, devicePath, exportableDrag, renamedDevice } from "@/lib/devices";
 import { DEVICE_ASKS, deviceNodeId, deviceParentFor, devicePlaylistsOf, isDeviceLibraryKind, parseDeviceNodeId } from "@/lib/deviceLibrary";
 import { useDeviceLibraries } from "@/store/useDeviceLibraries";
 import { refusal, resolveMenu } from "@/lib/menu";
@@ -135,7 +135,7 @@ import { InfoSlot } from "@/views/info/InfoSlot";
 import { MyTagPanel } from "@/views/browser/MyTagPanel";
 import { columnContextFor, useColumns, type ColumnContext } from "@/store/useColumns";
 import { useExplorer } from "@/store/useExplorer";
-import { explorerPath, hasLooseId, importLoose, isLooseId } from "@/lib/explorer";
+import { explorerPath, importLoose, isLooseId } from "@/lib/explorer";
 import { childrenOf, containerOf, createdNode, HISTORY_EXPORT_PREFIX, insertionFor, isHistorySession, subtreeIds, withSources } from "@/lib/tree";
 import { DETAIL_BARS } from "@/lib/player";
 import type { Deck as SyncDeck } from "@/lib/sync";
@@ -2573,9 +2573,11 @@ function AppBody() {
   // rekordbox exports what is dragged there (manual 7.2.18 p. 108).
   const exportDraggedTo = useCallback(
     (path: string) => {
-      const ids = draggedTracks?.ids;
+      const drag = draggedTracks;
       setDraggedTracks(null);
-      if (ids && !hasLooseId(ids)) exportTrackTo(path, ids);
+      // A file the library does not hold goes too: the writer reads it from
+      // the disk, which is what dragging a Mixxx row onto a stick means.
+      if (drag && exportableDrag(drag.sourceKind, drag.ids)) exportTrackTo(path, drag.ids);
     },
     [draggedTracks, exportTrackTo],
   );
@@ -3836,7 +3838,7 @@ function AppBody() {
   const subTree = useMemo(() => ({
     dragging: draggedTracks !== null, onDropTracks: addDraggedTo,
     canDropToDevicePlaylists: Boolean(draggedTracks), onDropDeviceTracks: addDraggedToDevice,
-    draggingToDevice: draggedTracks !== null && !hasLooseId(draggedTracks.ids), onDropTracksOnDevice: exportDraggedTo,
+    draggingToDevice: draggedTracks !== null && exportableDrag(draggedTracks.sourceKind, draggedTracks.ids), onDropTracksOnDevice: exportDraggedTo,
     onImportFolderPlaylist: importExplorerFolder,
     onDropFiles: canDropCollectionFiles ? importDroppedFilesTo : undefined,
     onExport: exportPlaylist, exportDevices: menuDevices, onExportFile: exportPlaylistFile, onCreatePlaylist: createPlaylistIn,
@@ -4067,7 +4069,7 @@ function AppBody() {
           canDropToDevicePlaylists={Boolean(draggedTracks)}
           onDropDeviceTracks={addDraggedToDevice}
           onDropTracks={addDraggedTo}
-          draggingToDevice={draggedTracks !== null && !hasLooseId(draggedTracks.ids)}
+          draggingToDevice={draggedTracks !== null && exportableDrag(draggedTracks.sourceKind, draggedTracks.ids)}
           onDropTracksOnDevice={exportDraggedTo}
           onImportFolderPlaylist={importExplorerFolder}
           onDropFiles={canDropCollectionFiles ? importDroppedFilesTo : undefined}
