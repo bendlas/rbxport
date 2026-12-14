@@ -46,6 +46,9 @@ export interface MixxxPaneProps {
   /** Put one of the list's tracks on a deck. The row is Mixxx's, so the deck
    *  is given the file — the same way the Explorer hands over a loose one. */
   onLoad?: ((track: MixxxTrack, deck: DeckId) => void) | undefined;
+  /** A row picked up by the hand: the app decides what a drop does with it.
+   *  `null` when the drag ends without a drop, here or elsewhere. */
+  onDragTrack?: ((track: MixxxTrack | null) => void) | undefined;
   /** Point this library's entry at another file. */
   onChange?: (() => void) | undefined;
   /** Stop showing this library, here and on the next start. */
@@ -59,7 +62,7 @@ export interface MixxxPaneProps {
 }
 
 export function MixxxPane({
-  path, node, library, list, count = 1, problem, onCopy, onLoad, onChange, onForget, onAdd,
+  path, node, library, list, count = 1, problem, onCopy, onLoad, onDragTrack, onChange, onForget, onAdd,
   copying = false, readOnly = false,
 }: MixxxPaneProps) {
   const [tracks, setTracks] = useState<MixxxTrack[] | null>(null);
@@ -210,7 +213,19 @@ export function MixxxPane({
               // Mixxx's own path is the only place this track is: it is the
               // one thing the row can say about a file that is not here.
               title={track.missing ? `Not on this machine: ${track.path}` : track.path}
+              draggable={onDragTrack !== undefined}
               onClick={() => setChosen(track.id)}
+              onDragStart={(event) => {
+                if (onDragTrack === undefined) return;
+                // A drag of a row begins as a click does: the one under the
+                // hand is the one that goes.
+                setChosen(track.id);
+                onDragTrack(track);
+                event.dataTransfer.effectAllowed = "copyMove";
+                // Firefox will not start a drag without payload.
+                event.dataTransfer.setData("text/plain", track.path);
+              }}
+              onDragEnd={() => onDragTrack?.(null)}
               onDoubleClick={() => load(track, "a")}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {

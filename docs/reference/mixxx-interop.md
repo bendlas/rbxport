@@ -351,10 +351,24 @@ and there is no ANLZ, so the waveform is the file's own (or none) and Mixxx's
 grid is not drawn. Such a row also has no Info panel of this library's — hence
 the pane's own details column instead of the usual one.
 
-Adding a Mixxx row to a playlist is not offered yet: a `file:` id added to a
-playlist imports the file first (`importLoose`), which would silently turn a
-copy of one track into a library track. When that is wanted it should be a
-deliberate action, not a drop.
+### Dragging
+
+A row can be dragged, and it travels as the loose file it is: the Explorer's
+`file:` id with `folder` as its source and no list position (Mixxx's order is
+not a view this app can read on from, so a deck's continuation stays off). Every
+drop that already takes a loose file therefore takes a Mixxx row, with the
+consequences that has always had:
+
+- onto a **deck** — it plays;
+- onto a **playlist** — the file is imported into the library first
+  (`importLoose`) and then added, as dropping a file from the Explorer does;
+- onto a **stick's playlist** — the file is copied, once again like the
+  Explorer's;
+- onto the **LINK strip** — the player is told to load it, which it can only do
+  if the track is in the library.
+
+So a drag is the deliberate action that turns a Mixxx track into a library
+track; nothing about the copy imports by itself.
 
 Removing a list is not offered: the pane browses and copies. Writeback to
 Mixxx is a later phase (`docs/plans/mixxx-interop.md`).

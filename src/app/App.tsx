@@ -145,7 +145,7 @@ import { MixerStrip } from "@/views/player/MixerStrip";
 import { DualZoom } from "@/views/player/DualDeck";
 import type { PreferencesTarget } from "@/views/settings/Preferences";
 import { MIXXX_DEFAULT_LIBRARY } from "@/lib/preferences";
-import { rowFromMixxxTrack } from "@/lib/mixxxRow";
+import { mixxxRowId, rowFromMixxxTrack } from "@/lib/mixxxRow";
 import { PreferencesProvider, usePreferencesStore } from "@/store/usePreferences";
 import type { PreferencePane } from "@/lib/preferences";
 import { answer, deckNumber, setPlaying, whenLoaded, withSetting, type ScriptHandler } from "@/lib/scripting";
@@ -807,6 +807,18 @@ function AppBody() {
   const [draggedTracks, setDraggedTracks] = useState<TrackDrag | null>(null);
   const receiveTrackDrag = useCallback((drag: TrackDrag | null, expected?: TrackDrag) => {
     setDraggedTracks(current => drag === null && current !== expected ? current : drag);
+  }, []);
+  /**
+   * A Mixxx row being dragged. It travels as the file it is, with the
+   * Explorer's loose id and its `folder` source, so every drop that already
+   * takes a loose file takes this one: a deck plays it, a playlist imports it
+   * first, a stick copies it. There is no list position because Mixxx's order
+   * is not a view this app can read on from.
+   */
+  const dragMixxxTrack = useCallback((track: MixxxTrack | null) => {
+    setDraggedTracks(track === null
+      ? null
+      : { ids: [mixxxRowId(track)], sourceKind: "folder", row: rowFromMixxxTrack(track) });
   }, []);
   /**
    * The last thing the app has to say, and whether it went wrong.
@@ -1775,7 +1787,7 @@ function AppBody() {
    * frame the app draws.
    */
   const loadDroppedInto = useMemo(() => {
-    const into = (put: (row: RowDto, position: ListPosition) => void) => () => {
+    const into = (put: (row: RowDto, position: ListPosition | undefined) => void) => () => {
       const dragged = draggedTracks;
       setDraggedTracks(null);
       // Nothing is written: which track a deck is holding is not part of the
@@ -4116,6 +4128,7 @@ function AppBody() {
             onAdd={() => { void pickMixxxLibrary(null); }}
             onCopy={(node) => { void copyMixxxList(node); }}
             onLoad={(track, deck) => { void loadMixxxTrack(track, deck); }}
+            onDragTrack={dragMixxxTrack}
             copying={mixxxCopying}
             readOnly={readOnly}
           />

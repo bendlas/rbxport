@@ -13,7 +13,9 @@
 
 .head {
   display: flex;
-  align-items: baseline;
+  /* Centred, not on the baseline: the heading shares its row with buttons,
+     and a baseline-aligned bold title sat high against them. */
+  align-items: center;
   gap: 10px;
   flex: none;
   height: var(--s-row-height);
@@ -24,6 +26,7 @@
 
 .name {
   margin: 0;
+  line-height: 1;
   font-size: inherit;
   font-weight: bold;
   white-space: nowrap;

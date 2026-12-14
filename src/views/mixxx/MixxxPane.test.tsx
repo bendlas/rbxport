@@ -140,7 +140,7 @@ describe("MixxxPane", () => {
     act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} onLoad={onLoad} />));
     await settle();
     const rows = container.querySelectorAll<HTMLElement>("[role=row]:not([data-head])");
-    act(() => rows[0]?.click());
+    act(() => { rows[0]?.click(); });
     // The selection stands in for the Info panel, which reads library rows.
     expect(rows[0]?.getAttribute("aria-selected")).toBe("true");
     expect(container.textContent).toContain("Load Deck 1");
@@ -157,7 +157,7 @@ describe("MixxxPane", () => {
     act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} onLoad={onLoad} />));
     await settle();
     const rows = container.querySelectorAll<HTMLElement>("[role=row]:not([data-head])");
-    act(() => rows[0]?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    act(() => { rows[0]?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
     expect(onLoad).toHaveBeenCalledWith(TRACKS[0], "a");
   });
 
@@ -166,8 +166,8 @@ describe("MixxxPane", () => {
     act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} onLoad={onLoad} />));
     await settle();
     const rows = container.querySelectorAll<HTMLElement>("[role=row]:not([data-head])");
-    act(() => rows[1]?.click());
-    act(() => rows[1]?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    act(() => { rows[1]?.click(); });
+    act(() => { rows[1]?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
     expect(onLoad).not.toHaveBeenCalled();
     const buttons = [...container.querySelectorAll("button")].filter((one) => one.textContent?.startsWith("Load"));
     expect(buttons).toHaveLength(2);
@@ -179,13 +179,32 @@ describe("MixxxPane", () => {
     act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} onLoad={onLoad} />));
     await settle();
     const rows = container.querySelectorAll<HTMLElement>("[role=row]:not([data-head])");
-    act(() => rows[0]?.click());
-    act(() => rows[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+    act(() => { rows[0]?.click(); });
+    act(() => { rows[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
     expect(rows[1]?.getAttribute("aria-selected")).toBe("true");
     // Back up to the one that is on this machine, then Enter loads it.
-    act(() => rows[1]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })));
-    act(() => rows[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    act(() => { rows[1]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); });
+    act(() => { rows[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(onLoad).toHaveBeenCalledWith(TRACKS[0], "a");
+  });
+
+  it("hands a dragged row to the app, and lets go when the drag ends", async () => {
+    const onDragTrack = vi.fn();
+    act(() => root.render(
+      <MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} onDragTrack={onDragTrack} />,
+    ));
+    await settle();
+    const row = container.querySelector<HTMLElement>("[role=row]:not([data-head])");
+    expect(row?.getAttribute("draggable")).toBe("true");
+    // jsdom has no DataTransfer; what the row writes on it is not the point.
+    const transfer = { effectAllowed: "", setData: vi.fn() };
+    const start = new MouseEvent("dragstart", { bubbles: true });
+    Object.defineProperty(start, "dataTransfer", { value: transfer });
+    act(() => { row?.dispatchEvent(start); });
+    expect(onDragTrack).toHaveBeenCalledWith(TRACKS[0]);
+    expect(transfer.setData).toHaveBeenCalledWith("text/plain", TRACKS[0]?.path);
+    act(() => { row?.dispatchEvent(new MouseEvent("dragend", { bubbles: true })); });
+    expect(onDragTrack).toHaveBeenLastCalledWith(null);
   });
 
   it("refuses the copy in a read-only library rather than starting one", async () => {

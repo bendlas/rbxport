@@ -499,9 +499,9 @@ What 6b still needs:
   preview (there is no ANLZ to draw). Rows select, show their facts in the
   pane's own column, and load onto a deck through a loose `file:` id
   (`src/lib/mixxxRow.ts`), so playing a Mixxx track needed nothing in the
-  backend. Adding a Mixxx row to a playlist, dragging one onto a deck or a
-  stick, and Mixxx's grid on the deck's waveform are open — the first would
-  import the file today, so it is left out rather than half-done.
+  backend. They drag too, and as loose files they take every drop that already
+  takes one: a deck plays the file, a playlist imports then adds it, a stick
+  copies it. Mixxx's grid on the deck's waveform is still open.
 - **Foreign-track device export.** `export_tracks_to_device` takes library
   ids and the USB writer builds its database from a `master.db` snapshot, so
   a track rbxport does not hold cannot be written today. The missing piece is
