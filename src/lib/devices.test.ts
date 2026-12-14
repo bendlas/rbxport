@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  capacityText, contentsText, deviceId, deviceNodes, devicePath, formatSpace, fullness, hasRoomFor,
-  renamedDevice,
+  capacityText, contentsText, deviceId, deviceNodes, devicePath, exportableDrag, formatSpace, fullness,
+  hasRoomFor, renamedDevice,
 } from "./devices";
 import type { Device } from "@/ipc/types";
 
@@ -15,6 +15,20 @@ const stick: Device = {
   volumeId: "dev:1",
   export: null,
 };
+
+describe("exportableDrag", () => {
+  it("takes library rows and files the library does not hold", () => {
+    expect(exportableDrag("playlist", ["101", "102"])).toBe(true);
+    expect(exportableDrag("folder", ["file:/m/mix/one.flac"])).toBe(true);
+    expect(exportableDrag("folder", ["101", "file:/m/mix/one.flac"])).toBe(true);
+  });
+
+  it("leaves a device's own rows alone, and says nothing about no rows", () => {
+    expect(exportableDrag("device", ["101"])).toBe(false);
+    expect(exportableDrag("playlist", ["101", "device:one"])).toBe(false);
+    expect(exportableDrag("playlist", [])).toBe(false);
+  });
+});
 
 describe("devices", () => {
   it("round-trips a mount point through a tree id", () => {

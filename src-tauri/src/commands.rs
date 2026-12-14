@@ -1892,13 +1892,27 @@ fn track_export_selection(
             (manifest.db_id == db_id).then_some(manifest.loose)
         })
         .unwrap_or_default();
-    for id in tracks.iter().filter_map(|t| t.parse::<u64>().ok()) {
-        if !loose.contains(&id) {
-            loose.push(id);
+    // A `file:` id names a track that is not in the library, as the
+    // Explorer's own rows do: it goes on the stick as a foreign track, with
+    // its tags read from the file and no `djmdContent` id.
+    let mut foreign: Vec<std::path::PathBuf> = Vec::new();
+    for id in tracks {
+        if let Some(path) = id.strip_prefix(rbl_index::folder::LOOSE_PREFIX) {
+            let path = std::path::PathBuf::from(path);
+            if !foreign.contains(&path) {
+                foreign.push(path);
+            }
+        } else if let Ok(id) = id.parse::<u64>() {
+            if !loose.contains(&id) {
+                loose.push(id);
+            }
         }
     }
     let mut selection = ExportSelection::from_sources(state, library, share, &playlists, &histories, &loose, automatic)?;
     selection.keep_unlisted = true;
+    for path in &foreign {
+        selection.tracks.push(foreign_track(path)?);
+    }
     Ok(selection)
 }
 
@@ -2475,6 +2489,57 @@ fn source_track(
         retained_reason: None,
         cache_bypass: false,
     }
+}
+
+/// A track that is not in the library, as the stick needs it: its tags read
+/// from the file, no `djmdContent` id, and no analysis of ours.
+///
+/// This is what a `file:` id becomes — the Explorer's loose rows, and a row
+/// of a Mixxx list dragged onto a device. Nothing is written to `master.db`:
+/// the file goes on the stick as it is, which is the point of exporting one.
+fn foreign_track(path: &std::path::Path) -> AppResult<rbl_export::SourceTrack> {
+    let tags = rbl_db::import::read_tags(path).map_err(|error| AppError::new(ErrorKind::NotFound, format!("{}: {error}", path.display())))?;
+    let today = rbl_core::time::local_date();
+    Ok(rbl_export::SourceTrack {
+        id: 0,
+        source_path: path.to_path_buf(),
+        title: if tags.title.is_empty() { file_stem(path) } else { tags.title },
+        artist: tags.artist,
+        album: tags.album,
+        genre: tags.genre,
+        label: tags.label,
+        key: tags.key,
+        comment: tags.comment,
+        date_added: today.clone(),
+        release_date: tags.release_date.unwrap_or_default(),
+        bpm_x100: tags.bpm_x100.unwrap_or(0),
+        duration_sec: u16::try_from(tags.duration_sec).unwrap_or(u16::MAX),
+        rating: 0,
+        color_id: 0,
+        year: tags.year,
+        bitrate: tags.bitrate,
+        sample_rate: tags.sample_rate,
+        file_size: tags.file_size,
+        // No cue list of our own. `None` keeps whatever the stick already
+        // holds for a track it recognises, and a track with no id is not one.
+        cues: None,
+        metadata: rbl_core::ExportMetadata {
+            audio_file_type: tags.mp4_file_type.and_then(|kind| u16::try_from(kind).ok()),
+            track_number: u32::from(tags.track_no),
+            disc_number: tags.disc_no,
+            bit_depth: u16::from(tags.bit_depth),
+            date_created: today,
+            isrc: tags.isrc,
+            ..rbl_core::ExportMetadata::default()
+        },
+        ..rbl_export::SourceTrack::default()
+    })
+}
+
+/// What a file with no title in its tags is called: its own name, without
+/// the extension the player does not show either.
+fn file_stem(path: &std::path::Path) -> String {
+    path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
 }
 
 /// Writes a selection to one destination and reads it back.
@@ -6648,6 +6713,67 @@ mod tests {
         let library = state.library().unwrap();
         let selection = super::playlist_export_selection(state, &library, &location.share_root, stick, &captured(stick), playlist, false, true).unwrap();
         super::write_export(stick, &selection, None, None, None, false, false, false, None, &mut |_| {}, &|| false).unwrap();
+    }
+
+    /// A 16-bit PCM WAV holding one second of nothing much, so a test that
+    /// exports a file has a real file to read tags and properties from.
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, reason = "a test fixture's one-second tone")]
+    fn write_wav(path: &std::path::Path, sample_rate: u32) {
+        let samples: Vec<f32> = (0..sample_rate).map(|at| ((at as f32) * 0.01).sin() * 0.2).collect();
+        let data_len = u32::try_from(samples.len() * 2).unwrap();
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_len).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16_u32.to_le_bytes());
+        out.extend_from_slice(&1_u16.to_le_bytes());
+        out.extend_from_slice(&1_u16.to_le_bytes());
+        out.extend_from_slice(&sample_rate.to_le_bytes());
+        out.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+        out.extend_from_slice(&2_u16.to_le_bytes());
+        out.extend_from_slice(&16_u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_len.to_le_bytes());
+        for sample in samples {
+            out.extend_from_slice(&((sample * 32767.0) as i16).to_le_bytes());
+        }
+        std::fs::write(path, out).unwrap();
+    }
+
+    /// A `file:` id is a track the library does not hold, and it still goes
+    /// on a stick: read from the file itself, with no `djmdContent` id.
+    #[test]
+    fn a_file_that_is_not_in_the_library_is_exported_to_a_stick() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, location, stick_dir) = export_rig(dir.path(), |_| {});
+        let stick = stick_dir.path();
+        let loose = dir.path().join("loose.wav");
+        write_wav(&loose, 44_100);
+
+        export_track_to(&state, &location, stick, &rbl_index::folder::loose_id(&loose));
+
+        let manifest = rbl_export::Manifest::load(stick).expect("the stick has a record");
+        let written = manifest.tracks.iter().filter(|track| track.library_id == 0).collect::<Vec<_>>();
+        assert_eq!(written.len(), 1, "one foreign track, not one per id spelling");
+        assert_eq!(written[0].source, loose.to_str().unwrap());
+        let on_stick = stick.join(written[0].audio.trim_start_matches('/'));
+        assert!(on_stick.is_file(), "the audio is on the stick: {}", written[0].audio);
+        // Nothing was added to the library.
+        assert!(state.library().unwrap().ids.iter().all(|id| *id != 0));
+    }
+
+    /// The same track asked for twice is put on the stick once.
+    #[test]
+    fn the_same_file_asked_for_twice_is_exported_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, location, stick_dir) = export_rig(dir.path(), |_| {});
+        let stick = stick_dir.path();
+        let loose = dir.path().join("loose.wav");
+        write_wav(&loose, 44_100);
+        let id = rbl_index::folder::loose_id(&loose);
+        let library = state.library().unwrap();
+        let selection = super::track_export_selection(&state, &library, &location.share_root, stick, &captured(stick), &[id.clone(), id]).unwrap();
+        assert_eq!(selection.tracks.len(), 1);
     }
 
     fn export_track_to(state: &crate::state::AppState, location: &rbl_db::LibraryLocation, stick: &std::path::Path, track: &str) {

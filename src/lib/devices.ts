@@ -6,11 +6,25 @@
  * are all decisions rather than rendering.
  */
 import type { Device, TreeNode } from "@/ipc/types";
+import { isLooseId } from "./explorer";
 import { formatBytes } from "./format";
 
 /** A device's id in the tree. Prefixed so it cannot collide with a playlist. */
 export function deviceId(device: Device): string {
   return `device:${device.path}`;
+}
+
+/**
+ * Whether these dragged rows can be written to a device as they are: a
+ * library track (a decimal content id), or a file the library does not hold
+ * (`file:<path>`), which the writer takes straight from the disk.
+ *
+ * A device's own rows are neither kind — their ids are the stick's — so a
+ * drag from one device to another is not an export of the tracks it names.
+ */
+export function exportableDrag(sourceKind: string, ids: readonly string[]): boolean {
+  if (sourceKind === "device" || ids.length === 0) return false;
+  return ids.every((id) => isLooseId(id) || /^\d+$/.test(id));
 }
 
 /** The mount point behind a tree id, or null when the id is not a device. */
