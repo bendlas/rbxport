@@ -43,17 +43,56 @@ import { clearWaveformPreviewCache } from "@/views/browser/WaveformPreview";
 import { TreeView } from "@/views/tree/TreeView";
 import { MixxxPane } from "@/views/mixxx/MixxxPane";
 
-/** The Mixxx source's heading in the tree, the row the rail jumps to. */
-const MIXXX_SOURCE = "mixxx";
+import { ConnectedTopBar } from "@/views/topbar/TopBar";
+import { StatusBar } from "@/views/statusbar/StatusBar";
+import { LinkDeckStrip } from "@/views/statusbar/LinkDeckStrip";
+import styles from "./App.module.css";
+
+/**
+ * One library the Mixxx section shows: what Preferences stores it as, the name
+ * over its lists, and what was read — or why nothing could be.
+ *
+ * `library` is null when the file is gone or is not a Mixxx library. The
+ * heading stays so the DJ can point it somewhere else or forget it; a path
+ * that cannot be read is otherwise impossible to remove.
+ */
+interface MixxxLibraryView {
+  entry: string;
+  label: string;
+  library: MixxxLibrary | null;
+  problem?: string;
+}
 
 /** Whether `kind` is one of the Mixxx source's: its heading, a folder or a list. */
 function isMixxxKind(kind: TreeNode["kind"]): boolean {
   return kind === "mixxxLibrary" || kind === "mixxxFolder" || kind === "mixxxPlaylist";
 }
-import { ConnectedTopBar } from "@/views/topbar/TopBar";
-import { StatusBar } from "@/views/statusbar/StatusBar";
-import { LinkDeckStrip } from "@/views/statusbar/LinkDeckStrip";
-import styles from "./App.module.css";
+
+/**
+ * Which of the open Mixxx libraries a row belongs to. Every Mixxx row carries
+ * its library's index — `mixxx:2`, `mixxx:2:p:7` — because two libraries can
+ * both have a playlist 7 and the tree has to tell them apart.
+ */
+function mixxxIndexOf(id: string): number | undefined {
+  const match = /^mixxx:(\d+)(?::|$)/.exec(id);
+  return match === null ? undefined : Number(match[1]);
+}
+
+/** A tree row's id in the form the backend's commands take: `mixxx:p:7`. */
+function mixxxListOf(id: string): string {
+  return id.replace(/^mixxx:\d+:/, "mixxx:");
+}
+
+/** The name over a library's lists: its folder's, or Mixxx's own when that is
+ *  where it is, and numbered where two libraries share a folder name. */
+function mixxxLabel(path: string, taken: readonly string[]): string {
+  const folder = path.split(/[\\/]/).filter(Boolean).at(-2) ?? "";
+  const base = /^mixxx(db)?$/i.test(folder) ? "Mixxx" : folder || "Mixxx";
+  if (!taken.includes(base)) return base;
+  let n = 2;
+  while (taken.includes(`${base} (${n})`)) n += 1;
+  return `${base} (${n})`;
+}
 import { locateLoadedTrack } from "@/lib/locateLoaded";
 import { keyMap, releasedMenuIds } from "@/lib/keyPresets";
 import { detectPlatform, dispatch, isTyping, menuAccelerator, type Action } from "@/lib/shortcuts";
@@ -105,6 +144,7 @@ import { Player } from "@/views/player/Player";
 import { MixerStrip } from "@/views/player/MixerStrip";
 import { DualZoom } from "@/views/player/DualDeck";
 import type { PreferencesTarget } from "@/views/settings/Preferences";
+import { MIXXX_DEFAULT_LIBRARY } from "@/lib/preferences";
 import { PreferencesProvider, usePreferencesStore } from "@/store/usePreferences";
 import type { PreferencePane } from "@/lib/preferences";
 import { answer, deckNumber, setPlaying, whenLoaded, withSetting, type ScriptHandler } from "@/lib/scripting";
@@ -559,12 +599,16 @@ function AppBody() {
     });
   }, []);
   /**
-   * The Mixxx library the rail's Mixxx section shows, when Preferences ›
-   * Advanced has Mixxx on and there is one to read. Opening it writes
-   * nothing: the section browses Mixxx's own lists and copies one in when the
-   * DJ asks.
+   * The Mixxx libraries the rail's Mixxx section shows, when Preferences ›
+   * Advanced has Mixxx on: one heading per library, so a DJ's own and a
+   * stick's can be browsed side by side. Opening one writes nothing; the
+   * section browses Mixxx's own lists and copies one in when the DJ asks.
+   *
+   * Which libraries those are is stored in Preferences as paths, so they are
+   * the same after a restart; "default" is Mixxx's own place, found rather
+   * than fixed.
    */
-  const [mixxx, setMixxx] = useState<MixxxLibrary | null>(null);
+  const [mixxxLibraries, setMixxxLibraries] = useState<MixxxLibraryView[]>([]);
   const { reportOpen, openReport, closeReport } = useReportWindow();
   // The Log window, the same way again: clicking the status bar's message
   // opens it, or brings the open one to the front.
@@ -577,33 +621,6 @@ function AppBody() {
     void getBackend().then(backend => backend.openUrl("https://www.paypal.com/donate/?hosted_button_id=H6GGU8PHP8CJE")).catch(() => {});
   }, []);
   const { view: viewPrefs, advanced: advancedPrefs, analysis: analysisPrefs } = prefs.preferences;
-  /**
-   * Mixxx's own library, read when Preferences › Advanced has Mixxx on: the
-   * rail then carries its section beside the playlists. Nothing is written
-   * and nothing is imported; a library that cannot be read leaves the
-   * section away rather than failing the app at startup.
-   */
-  useEffect(() => {
-    if (!advancedPrefs.mixxxIntegration) {
-      setMixxx(null);
-      return;
-    }
-    let live = true;
-    void (async () => {
-      try {
-        const backend = await getBackend();
-        const known = await backend.mixxxDefaultLibrary();
-        if (!known) return;
-        const library = await backend.mixxxLibraryAt(known);
-        if (live) setMixxx(library);
-      } catch {
-        // Said when the DJ opens it from the menu, where they asked for it.
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [advancedPrefs.mixxxIntegration]);
   // Every write path reads this one flag: rekordbox holding the database,
   // or Library Protection in Preferences, refuse the same way.
   const backupJob = useBackupProgress();
@@ -801,6 +818,70 @@ function AppBody() {
   const [playerError, setPlayerError] = useState<string | null>(null);
   const report = useCallback((text: string) => setNote({ text, failed: false }), []);
   const refuse = useCallback((text: string) => setNote({ text, failed: true }), []);
+
+  /**
+   * Every Mixxx library Preferences lists, read when Preferences › Advanced
+   * has Mixxx on: the rail then carries its section beside the playlists.
+   * Nothing is written and nothing is imported. A library that cannot be read
+   * keeps its heading with the reason, so its entry can be fixed or forgotten
+   * rather than becoming invisible and unremovable.
+   */
+  const mixxxReported = useRef(new Set<string>());
+  useEffect(() => {
+    if (!advancedPrefs.mixxxIntegration) {
+      setMixxxLibraries([]);
+      return;
+    }
+    let live = true;
+    void (async () => {
+      const backend = await getBackend();
+      const opened: MixxxLibraryView[] = [];
+      for (const entry of advancedPrefs.mixxxLibraries) {
+        const labels = opened.map((one) => one.label);
+        try {
+          const path = entry === MIXXX_DEFAULT_LIBRARY ? await backend.mixxxDefaultLibrary() : entry;
+          if (path === null) {
+            opened.push({ entry, label: mixxxLabel(entry, labels), library: null, problem: "Mixxx is not installed on this machine." });
+            continue;
+          }
+          const library = await backend.mixxxLibraryAt(path);
+          opened.push({ entry, label: mixxxLabel(library.path, labels), library });
+        } catch (e) {
+          const problem = errorMessage(e);
+          opened.push({ entry, label: mixxxLabel(entry, labels), library: null, problem });
+          // Once per path and run: the effect reruns on every preference save,
+          // and a missing drive should not fill the log each time.
+          if (!mixxxReported.current.has(entry)) {
+            mixxxReported.current.add(entry);
+            refuse(`Could not open the Mixxx library at ${entry === MIXXX_DEFAULT_LIBRARY ? "Mixxx's own place" : entry}: ${problem}`);
+          }
+        }
+      }
+      if (live) setMixxxLibraries(opened);
+    })().catch((e: unknown) => {
+      if (live) refuse(errorMessage(e));
+    });
+    return () => {
+      live = false;
+    };
+  }, [advancedPrefs.mixxxIntegration, advancedPrefs.mixxxLibraries, refuse]);
+
+  /**
+   * A library the DJ just opened joins the section where Preferences will
+   * list it — appended, or in the place of the entry it replaces — and its
+   * heading is selected, so what they asked for is what they see. The view is
+   * built here rather than waiting for the preference effect, which reruns on
+   * the next render and rebuilds exactly this list.
+   */
+  const loadMixxxLibrary = useCallback((entry: string, library: MixxxLibrary, index: number | null) => {
+    const others = mixxxLibraries.filter((one) => one.entry !== entry);
+    const label = mixxxLabel(library.path, others.map((one) => one.label));
+    const at = index === null ? others.length : Math.min(index, others.length);
+    const next = [...others];
+    next.splice(at, 0, { entry, label, library });
+    setMixxxLibraries(next);
+    setSelectedNode({ id: `mixxx:${at}`, name: label, kind: "mixxxLibrary", depth: 0, expanded: true });
+  }, [mixxxLibraries]);
   const changeLayout = useCallback((next: PlayerLayout) => {
     if (hidesSecondDeck(layout, next)) {
       // Pausing in the engine retains deck B's track and position while its
@@ -2684,27 +2765,49 @@ function AppBody() {
     });
   }, [t, analysisPrefs.auto, analysis, refreshPlaylistTree]);
 
+  /** Stores an entry, keeping the list free of duplicates. */
+  const storeMixxxEntry = useCallback((entry: string, index: number | null) => {
+    const stored = [...advancedPrefs.mixxxLibraries];
+    if (index !== null && index < stored.length) stored[index] = entry;
+    else if (!stored.includes(entry)) stored.push(entry);
+    prefs.update("advanced", { mixxxLibraries: [...new Set(stored)] });
+  }, [advancedPrefs.mixxxLibraries, prefs]);
+
   // File > Import Mixxx Library: the library opens as a source of its own on
   // the rail, where its playlists and crates are browsed and copied in one at
-  // a time. The backend remembers the file it opened, so a second window —
-  // the Sync Manager's column — reads the same library.
+  // a time. A library that is not among the stored ones is added to them, so
+  // the next start opens it again; the backend also remembers it, so a second
+  // window — the Sync Manager's column — reads the same file.
   const importMixxxFromMenu = useCallback(async () => {
-    report("Opening the Mixxx library…");
+    report("Opening a Mixxx library…");
     try {
       const backend = await getBackend();
-      const known = await backend.mixxxDefaultLibrary();
-      const library = known ? await backend.mixxxLibraryAt(known) : await backend.chooseMixxxLibrary();
+      const known = advancedPrefs.mixxxLibraries.length === 0
+        ? null
+        : await backend.mixxxDefaultLibrary(advancedPrefs.mixxxLibraries);
+      const library = known === null ? await backend.chooseMixxxLibrary() : await backend.mixxxLibraryAt(known);
       if (library === null) {
         setNote(null);
         return;
       }
-      setMixxx(library);
-      setSelectedNode({ id: MIXXX_SOURCE, name: "Mixxx", kind: "mixxxLibrary", depth: 0, expanded: true });
+      // Nothing stored yet and Mixxx keeps a library here: that is Mixxx's
+      // own place, stored as "default" rather than as the path this machine
+      // happens to use, so a moved library is still found next time.
+      const own = known === null || advancedPrefs.mixxxLibraries.includes(MIXXX_DEFAULT_LIBRARY)
+        ? null
+        : await backend.mixxxDefaultLibrary().catch(() => null);
+      const entry = advancedPrefs.mixxxLibraries.length === 0 || own === library.path
+        ? MIXXX_DEFAULT_LIBRARY
+        : library.path;
+      if (!advancedPrefs.mixxxLibraries.includes(entry)) storeMixxxEntry(entry, null);
+      loadMixxxLibrary(entry, library, advancedPrefs.mixxxLibraries.includes(entry)
+        ? null
+        : advancedPrefs.mixxxLibraries.length);
       setNote(null);
     } catch (e) {
       refuse(e instanceof Error ? e.message : "That Mixxx library could not be read.");
     }
-  }, [report, refuse]);
+  }, [advancedPrefs.mixxxLibraries, storeMixxxEntry, loadMixxxLibrary, report, refuse]);
 
   /**
    * Copies one Mixxx list into the playlists. The copy keeps no link back to
@@ -2713,12 +2816,15 @@ function AppBody() {
    */
   const [mixxxCopying, setMixxxCopying] = useState(false);
   const copyMixxxList = useCallback(async (node: TreeNode) => {
-    if (mixxx === null) return;
+    const one = mixxxLibraries[mixxxIndexOf(node.id) ?? -1];
+    if (one?.library == null) return;
     setMixxxCopying(true);
     report(`Copying ${node.name} from Mixxx…`);
     try {
       const backend = await getBackend();
-      const imported = await backend.importMixxx(mixxx.path, [node.id], () => askToReplaceLists(backend, t), true);
+      const imported = await backend.importMixxx(
+        one.library.path, [mixxxListOf(node.id)], () => askToReplaceLists(backend, t), true,
+      );
       if (imported === null) {
         setNote(null);
         return;
@@ -2730,7 +2836,45 @@ function AppBody() {
     } finally {
       setMixxxCopying(false);
     }
-  }, [mixxx, t, report, refuse, refreshPlaylistTree]);
+  }, [mixxxLibraries, t, report, refuse, refreshPlaylistTree]);
+
+  /** Forgets a library: its entry leaves Preferences, so the next start does
+   *  not read it either. The file is untouched, and a copy already made from
+   *  it stays. */
+  const forgetMixxxLibrary = useCallback((index: number) => {
+    const one = mixxxLibraries[index];
+    if (one === undefined) return;
+    prefs.update("advanced", {
+      mixxxLibraries: advancedPrefs.mixxxLibraries.filter((entry) => entry !== one.entry),
+    });
+    const left = mixxxLibraries.filter((_, at) => at !== index);
+    setMixxxLibraries(left);
+    if (selectedNode !== null && mixxxIndexOf(selectedNode.id) === index) {
+      const first = left[0];
+      setSelectedNode(first === undefined
+        ? null
+        : { id: "mixxx:0", name: first.label, kind: "mixxxLibrary", depth: 0, expanded: true });
+    }
+  }, [mixxxLibraries, advancedPrefs.mixxxLibraries, prefs, selectedNode]);
+
+  /**
+   * Opens another Mixxx library: `index` is the library whose entry is
+   * replaced, or null for a second one beside it. The dialog is always asked,
+   * because "use the one you know" is not a choice a DJ makes by clicking
+   * Change.
+   */
+  const pickMixxxLibrary = useCallback(async (index: number | null) => {
+    try {
+      const backend = await getBackend();
+      const library = await backend.chooseMixxxLibrary();
+      if (library === null) return;
+      const entry = library.path;
+      storeMixxxEntry(entry, index);
+      loadMixxxLibrary(entry, library, index);
+    } catch (e) {
+      refuse(e instanceof Error ? e.message : "That Mixxx library could not be read.");
+    }
+  }, [storeMixxxEntry, loadMixxxLibrary, refuse]);
 
   const exportXmlFromMenu = useCallback(async () => {
     report("Choosing where to write the XML…");
@@ -3125,23 +3269,34 @@ function AppBody() {
 
   // Devices join the tree as nodes so the Devices section renders through the
   // same path as every other section, and the Explorer's folders after them.
-  // Mixxx's lists as tree rows: its heading, the folder over one kind of
-  // list, and the lists themselves, one level deeper than Mixxx numbers
-  // them so they sit under the heading.
+  // Mixxx's lists as tree rows: one heading per open library, then the
+  // folder over one kind of list, then the lists themselves, one level deeper
+  // than Mixxx numbers them so they sit under the heading. Every row's id
+  // carries its library's index, because two libraries can both have a
+  // playlist 7.
   const mixxxNodes = useMemo<TreeNode[]>(
-    () =>
-      mixxx === null
-        ? []
-        : [
-            { id: MIXXX_SOURCE, name: "Mixxx", kind: "mixxxLibrary", depth: 0, expanded: true },
-            ...mixxx.tree.map((node): TreeNode => ({
-              ...node,
-              kind: node.kind === "folder" ? "mixxxFolder" : "mixxxPlaylist",
-              depth: node.depth + 1,
-            })),
-          ],
-    [mixxx],
+    () => mixxxLibraries.flatMap(({ label, library }, index): TreeNode[] => {
+      if (library === null) {
+        return [{ id: `mixxx:${index}`, name: label, kind: "mixxxLibrary", depth: 0, expanded: true }];
+      }
+      return [
+        { id: `mixxx:${index}`, name: label, kind: "mixxxLibrary", depth: 0, expanded: true },
+        ...library.tree.map((node): TreeNode => ({
+          ...node,
+          id: node.id.replace(/^mixxx:/, `mixxx:${index}:`),
+          kind: node.kind === "folder" ? "mixxxFolder" : "mixxxPlaylist",
+          depth: node.depth + 1,
+        })),
+      ];
+    }),
+    [mixxxLibraries],
   );
+  // The row and library the selection names, when it is one of the section's:
+  // the pane reads that library's path, and a row left over from a forgotten
+  // library has no view and renders as an ordinary selection.
+  const mixxxSelection = selectedNode !== null && isMixxxKind(selectedNode.kind)
+    ? { node: selectedNode, view: mixxxLibraries[mixxxIndexOf(selectedNode.id) ?? -1] }
+    : undefined;
   const explorer = useExplorer();
   // View › Layout in Preferences decides whether All Tracks heads the
   // playlists and whether the Explorer is there at all; the rail dims a
@@ -3905,7 +4060,7 @@ function AppBody() {
           initialExpansion={restored.treeExpansion}
           onExpansionChange={setTreeExpansion}
           showCounts={viewPrefs.playlistCounts}
-          hasMixxx={mixxx !== null}
+          hasMixxx={mixxxLibraries.length > 0}
           onOpenSync={openSyncManager}
           onCreateSmartPlaylist={createSmartPlaylistIn}
           onEditSmartPlaylist={editSmartPlaylist}
@@ -3933,11 +4088,20 @@ function AppBody() {
           aria-label="Resize the library tree"
           aria-valuenow={treeWidth}
         />
-        {selectedNode !== null && isMixxxKind(selectedNode.kind) ? (
+        {mixxxSelection !== undefined ? (
           <MixxxPane
-            path={mixxx?.path ?? ""}
-            library={mixxx === null ? undefined : { tracks: mixxx.tracks, schemaVersion: mixxx.schemaVersion }}
-            node={selectedNode}
+            path={mixxxSelection.view?.library?.path ?? ""}
+            library={mixxxSelection.view?.library == null ? undefined : {
+              tracks: mixxxSelection.view.library.tracks,
+              schemaVersion: mixxxSelection.view.library.schemaVersion,
+            }}
+            list={mixxxListOf(mixxxSelection.node.id)}
+            count={mixxxLibraries.length}
+            node={mixxxSelection.node}
+            problem={mixxxSelection.view?.problem}
+            onChange={() => { void pickMixxxLibrary(mixxxIndexOf(mixxxSelection.node.id) ?? null); }}
+            onForget={() => forgetMixxxLibrary(mixxxIndexOf(mixxxSelection.node.id) ?? 0)}
+            onAdd={() => { void pickMixxxLibrary(null); }}
             onCopy={(node) => { void copyMixxxList(node); }}
             copying={mixxxCopying}
             readOnly={readOnly}

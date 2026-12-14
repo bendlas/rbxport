@@ -289,13 +289,39 @@ files.
 ## The source pane
 
 An opened `mixxxdb.sqlite` is a **source** on the main window's rail (`mixxx`),
-shown while Preferences › Advanced › Mixxx is on. Two commands carry it:
+shown while Preferences › Advanced › Mixxx is on. Which libraries that section
+holds is a preference, not a remembered session:
 
+- `advanced.mixxxLibraries` — a list of entries, in rail order. An entry is
+  either a `mixxxdb.sqlite` path or the literal `"default"`, which is wherever
+  Mixxx keeps its own. `"default"` is stored rather than a resolved path: the
+  location differs per platform and moves with Mixxx's settings, so storing it
+  would be storing a guess. An empty list is the section turned off while the
+  integration stays on.
+- The section reads every entry at start. A library that cannot be read keeps
+  its **heading** with the reason rather than disappearing: a path that cannot
+  be opened is otherwise impossible to remove from the UI.
+- Each heading offers **Change…** (pick another file for that entry), **Forget**
+  (drop the entry, here and on the next start; the file is untouched and copies
+  already made stay) and **Add library…** (a second one beside it — another
+  install, or a stick).
+- Turning the integration on in Preferences with nothing stored adds
+  `"default"`, so the section appears by itself on a machine that runs Mixxx.
+
+Commands behind it:
+
+- `mixxx_default_library(known?)` — the library a caller that names none should
+  open: the one opened last in this run, else the first of `known` (the
+  preference entries) that is still a file, else the first of Mixxx's own
+  places. Null when there is none, so the caller can offer a file dialog.
 - `mixxx_library_at(path)` — `MixxxLibraryDto`: the schema version, the
   collection's size, and the tree (`mixxxLibrary` → `mixxxFolder` →
   `mixxxPlaylist`, ids `mixxx:folder:<kind>`, `mixxx:p:<id>`, `mixxx:c:<id>`).
   It also remembers `path` in `AppState.mixxx_library`, which is how the Sync
-  Manager's window, unable to be handed one, opens the same file.
+  Manager's window, unable to be handed one, opens the same file. The main
+  window qualifies those ids with the library's index (`mixxx:2:p:7`) before
+  they go in the tree, so two libraries' playlist 7 stay apart, and strips it
+  again for the commands, which are told the file by path.
 - `mixxx_tracks(path, list)` — `MixxxTrackDto[]` in Mixxx's own order, the
   same rows the importer would read (`playlist_tracks` / `crate_tracks`, a
   folder being the concatenation of its kind). A file that is not on this

@@ -10,7 +10,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "@/ipc/types";
-import { PREFERENCES_KEY } from "@/lib/preferences";
+import { MIXXX_DEFAULT_LIBRARY, PREFERENCES_KEY } from "@/lib/preferences";
 import { DEFAULT_SESSION } from "@/lib/session";
 
 const { held } = vi.hoisted(() => ({ held: { backend: null as Backend | null } }));
@@ -43,7 +43,7 @@ function flush(update: () => void) {
   });
 }
 
-const MIXXX_PATH = "/mx/mixxxdb.sqlite";
+const MIXXX_PATH = "/home/dj/.local/share/mixxx/mixxxdb.sqlite";
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -101,9 +101,9 @@ function railButton(label: string): HTMLElement | undefined {
   return [...document.querySelectorAll<HTMLElement>("[role=tab]")].find((tab) => tab.getAttribute("aria-label") === label);
 }
 
-async function mountWithMixxx(on: boolean) {
+async function mountWithMixxx(on: boolean, stored: string[] = [MIXXX_DEFAULT_LIBRARY]) {
   localStorage.setItem(PREFERENCES_KEY, JSON.stringify({
-    advanced: { protectLibrary: false, mixxxIntegration: on },
+    advanced: { protectLibrary: false, mixxxIntegration: on, mixxxLibraries: on ? stored : [] },
   }));
   const backend = held.backend as Backend;
   const nodes = await backend.playlistTree();
@@ -137,6 +137,7 @@ describe("the Mixxx source", () => {
       .find((item) => item.textContent?.trim() === "Set");
     expect(row).toBeDefined();
     await flush(() => row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    // The tree row carries its library; the command is told the list alone.
     await act(() => vi.waitFor(() => expect(mixxxTracks).toHaveBeenCalledWith(MIXXX_PATH, "mixxx:p:1")));
     expect(document.body.textContent).toContain("First");
 
@@ -146,5 +147,47 @@ describe("the Mixxx source", () => {
     await act(() => vi.waitFor(() => expect(importMixxx).toHaveBeenCalled()));
     // `atRoot`: a copy is a playlist of the DJ's, not one filed under Mixxx.
     expect(importMixxx).toHaveBeenCalledWith(MIXXX_PATH, ["mixxx:p:1"], expect.any(Function), true);
+  });
+
+  it("reads the libraries Preferences stored, so a restart opens them again", async () => {
+    await mountWithMixxx(true, [MIXXX_PATH]);
+    // A stored path needs no search: it is the answer.
+    expect(libraryAt).toHaveBeenCalledWith(MIXXX_PATH);
+    expect(defaultLibrary).not.toHaveBeenCalled();
+    expect(railButton("Mixxx")).toBeDefined();
+  });
+
+  it("shows Mixxx's own place for the stored default, found rather than fixed", async () => {
+    await mountWithMixxx(true, [MIXXX_DEFAULT_LIBRARY]);
+    expect(defaultLibrary).toHaveBeenCalled();
+    expect(libraryAt).toHaveBeenCalledWith(MIXXX_PATH);
+  });
+
+  it("forgets a library from its heading, here and on the next start", async () => {
+    await mountWithMixxx(true, [MIXXX_PATH]);
+    const button = railButton("Mixxx");
+    await flush(() => button?.click());
+    await act(() => vi.waitFor(() => expect(document.body.textContent).toContain("Set")));
+    const heading = [...document.querySelectorAll<HTMLElement>("[role=treeitem]")]
+      .find((item) => item.textContent?.trim() === "Mixxx");
+    await flush(() => heading?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    await act(() => vi.waitFor(() => expect(document.body.textContent).toContain("tracks · schema")));
+
+    const forget = [...document.querySelectorAll("button")].find((one) => one.textContent === "Forget");
+    expect(forget).toBeDefined();
+    await flush(() => forget?.click());
+    await act(() => vi.waitFor(() => expect(railButton("Mixxx")).toBeUndefined()));
+    const saved = JSON.parse(localStorage.getItem(PREFERENCES_KEY) ?? "{}") as { advanced?: { mixxxLibraries?: string[] } };
+    expect(saved.advanced?.mixxxLibraries).toEqual([]);
+  });
+
+  it("shows a heading for a stored library that cannot be read, so it can be removed", async () => {
+    libraryAt.mockImplementationOnce(() => Promise.reject(new Error("That Mixxx library could not be read.")));
+    await mountWithMixxx(true, ["/media/stick/mixxxdb.sqlite"]);
+    await act(() => vi.waitFor(() => expect(document.body.textContent).toContain("Could not open the Mixxx library")));
+    await flush(() => railButton("Mixxx")?.click());
+    const heading = [...document.querySelectorAll<HTMLElement>("[role=treeitem]")]
+      .find((item) => item.textContent?.trim() === "stick");
+    expect(heading).toBeDefined();
   });
 });

@@ -32,27 +32,37 @@ fn mixxx_error(error: &MixxxError) -> AppError {
 }
 
 /// Which library to open when the caller names none: the one opened last
-/// while it is still there, else the first of Mixxx's own places.
+/// while it is still there, else one the caller knows about, else the first
+/// of Mixxx's own places.
 ///
 /// A path picked in one window has to reach the other, and the manager window
-/// cannot be handed one, so the choice is remembered in [`AppState`]; a
-/// library that has since moved falls back to the search rather than failing.
+/// cannot be handed one, so the choice is remembered in [`AppState`]. That
+/// memory lasts as long as the app does, so the libraries a DJ added are also
+/// passed in — they are what Preferences stores — and a library that has since
+/// moved falls back to the search rather than failing.
 fn preferred_library(
     remembered: Option<std::path::PathBuf>,
+    known: impl IntoIterator<Item = std::path::PathBuf>,
     candidates: impl IntoIterator<Item = std::path::PathBuf>,
 ) -> Option<std::path::PathBuf> {
     remembered
-        .filter(|path| path.is_file())
-        .or_else(|| candidates.into_iter().find(|path| path.is_file()))
+        .into_iter()
+        .chain(known)
+        .chain(candidates)
+        .find(|path| path.is_file())
 }
 
 /// Mixxx's own database where Mixxx keeps it, `None` when there is none to
 /// open (a fresh machine, or a different data directory).
 #[tauri::command]
-pub async fn mixxx_default_library(state: State<'_, Arc<AppState>>) -> AppResult<Option<String>> {
+pub async fn mixxx_default_library(
+    state: State<'_, Arc<AppState>>,
+    known: Option<Vec<String>>,
+) -> AppResult<Option<String>> {
     let state = Arc::clone(&state);
     blocking("mixxx_default_library", move || {
-        Ok(preferred_library(state.mixxx_library(), rbl_mixxx::candidate_library_paths())
+        let known = known.unwrap_or_default().into_iter().map(std::path::PathBuf::from);
+        Ok(preferred_library(state.mixxx_library(), known, rbl_mixxx::candidate_library_paths())
             .map(|path| path.to_string_lossy().into_owned()))
     })
     .await
@@ -362,7 +372,7 @@ mod tests {
         std::fs::write(&chosen, b"").expect("chosen");
         std::fs::write(&mixxx_own, b"").expect("own");
         assert_eq!(
-            preferred_library(Some(chosen.clone()), [mixxx_own.clone()]),
+            preferred_library(Some(chosen.clone()), [], [mixxx_own.clone()]),
             Some(chosen),
         );
     }
@@ -376,8 +386,23 @@ mod tests {
         let mixxx_own = dir.path().join("mixxxdb.sqlite");
         std::fs::write(&mixxx_own, b"").expect("own");
         assert_eq!(
-            preferred_library(Some(gone), [mixxx_own.clone()]),
+            preferred_library(Some(gone), [], [mixxx_own.clone()]),
             Some(mixxx_own),
+        );
+    }
+
+    /// A library the DJ added earlier but has not opened in this run: still
+    /// preferred over Mixxx's own place, which may well be a different one.
+    #[test]
+    fn a_library_from_preferences_wins_over_the_search() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let added = dir.path().join("usb.sqlite");
+        let mixxx_own = dir.path().join("mixxxdb.sqlite");
+        std::fs::write(&added, b"").expect("added");
+        std::fs::write(&mixxx_own, b"").expect("own");
+        assert_eq!(
+            preferred_library(None, [added.clone()], [mixxx_own.clone()]),
+            Some(added),
         );
     }
 
@@ -386,7 +411,7 @@ mod tests {
     #[test]
     fn no_library_anywhere_is_none() {
         let dir = tempfile::tempdir().expect("temp dir");
-        assert_eq!(preferred_library(None, [dir.path().join("none")]), None);
+        assert_eq!(preferred_library(None, [], [dir.path().join("none")]), None);
     }
 
     fn ids(ids: &[&str]) -> Vec<String> {

@@ -481,8 +481,16 @@ Done as 6a: the `mixxx` rail section (after Preferences › Advanced turns
 Mixxx on and its library is read), the tree from `mixxx_library_at`, the pane
 `MixxxPane` over `mixxx_tracks`, and **Copy** — an import of one list with
 `at_root`, so the copy lands among the DJ's playlists with no folder and no
-link. The heading opens a short explanation rather than a list. **Send to a
-device** is 6b; nothing of it exists yet.
+link. **Send to a device** is 6b; nothing of it exists yet.
+
+Several libraries, and a location that survives a restart: which libraries the
+section holds is `advanced.mixxxLibraries` in Preferences — paths, plus
+`"default"` for wherever Mixxx keeps its own — so a copy of Mixxx elsewhere
+(machine, stick, test install) is an entry like any other. A heading is one
+library: **Change…**, **Forget**, **Add library…**. A library that cannot be
+read keeps its heading and the reason, so it can be repaired or removed
+instead of becoming invisible. The `Mixxx` / `Mixxx Crates` folders still
+exist in the Sync Manager's import and not in a copy.
 
 What 6b still needs:
 

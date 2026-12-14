@@ -38,6 +38,7 @@ import { ExportProgressDetails } from "@/components/ExportProgressDetails";
 import { FormatDeviceDialog } from "./FormatDeviceDialog";
 import { MissingFilesDialog } from "./MissingFilesDialog";
 import { useTranslation } from "@/i18n";
+import { MIXXX_DEFAULT_LIBRARY } from "@/lib/preferences";
 import styles from "./SyncManager.module.css";
 
 /** Where Sync Manager's settings buttons open Preferences: USB Export's Sync or Import section. */
@@ -712,7 +713,12 @@ export function SyncManager({ windowed = false, onClose, onSynced, onReady, onOp
     void (async () => {
       try {
         const backend = await getBackend();
-        const path = await backend.mixxxDefaultLibrary();
+        // The libraries the main window added are the ones worth trying
+        // first; "default" is Mixxx's own place, which this search finds by
+        // itself.
+        const path = await backend.mixxxDefaultLibrary(
+          preferences.advanced.mixxxLibraries.filter((entry) => entry !== MIXXX_DEFAULT_LIBRARY),
+        );
         const library = path ? await backend.mixxxLibraryAt(path) : null;
         if (!library) return;
         setMixxx(library);
@@ -724,7 +730,7 @@ export function SyncManager({ windowed = false, onClose, onSynced, onReady, onOp
         setMixxxLoading(false);
       }
     })();
-  }, [preferences.advanced.mixxxIntegration, mixxx]);
+  }, [preferences.advanced.mixxxIntegration, preferences.advanced.mixxxLibraries, mixxx]);
 
   const chooseMixxx = useCallback(() => {
     setMixxxError("");

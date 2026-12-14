@@ -567,8 +567,13 @@ export interface Backend {
    * The Mixxx library Mixxx keeps on this machine, when there is one. Null on
    * a machine that has never run Mixxx, so the caller can offer
    * {@link chooseMixxxLibrary} instead.
+   *
+   * `known` is the list of libraries the caller has already added — Mixxx's
+   * last opened here, then the first of those that is still there, are
+   * preferred over the search, so a library the DJ chose is the one a second
+   * window opens without being told which.
    */
-  mixxxDefaultLibrary(): Promise<string | null>;
+  mixxxDefaultLibrary(known?: readonly string[]): Promise<string | null>;
   /**
    * Picks a `mixxxdb.sqlite` in the file dialog and reads its playlists and
    * crates. Null when the dialog is cancelled.

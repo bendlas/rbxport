@@ -99,3 +99,16 @@
 }
 .intro p { margin: 0 0 10px; max-width: 60ch; }
 .where { color: var(--c-text-dim); font-size: var(--f-size-xs); word-break: break-all; }
+
+/* A heading's own actions: how a library is changed, forgotten or added. */
+.action {
+  margin-left: 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface-2);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.action:hover { background: var(--c-surface-3); }

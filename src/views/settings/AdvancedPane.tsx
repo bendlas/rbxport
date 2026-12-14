@@ -22,7 +22,7 @@ import { getBackend } from "@/ipc/client";
 import type { DatabaseDrive, LibrarySummary } from "@/ipc/types";
 import { useTranslation } from "@/i18n";
 import { errorMessage } from "@/lib/errorMessage";
-import { PLAYBACK_TIME, QUANTIZE_BEATS } from "@/lib/preferences";
+import { MIXXX_DEFAULT_LIBRARY, PLAYBACK_TIME, QUANTIZE_BEATS } from "@/lib/preferences";
 import { colorDot, colorNameOf, STOCK_COLOR_NAMES, useColorNames } from "@/store/useColorNames";
 import { usePreferencesContext } from "@/store/usePreferences";
 import styles from "./Preferences.module.css";
@@ -211,10 +211,16 @@ export function AdvancedPane({ tab, summary }: {
           <Toggle
             label={t("Import from a Mixxx library")}
             checked={advanced.mixxxIntegration}
-            onChange={(mixxxIntegration) => set({ mixxxIntegration })}
+            onChange={(mixxxIntegration) => {
+              // On with nothing stored shows Mixxx's own library, found where
+              // Mixxx keeps it; from there it can be changed or added to.
+              set(mixxxIntegration && advanced.mixxxLibraries.length === 0
+                ? { mixxxIntegration, mixxxLibraries: [MIXXX_DEFAULT_LIBRARY] }
+                : { mixxxIntegration });
+            }}
           />
           <Note>
-            {t("Adds File › Import Mixxx Library…, which reads Mixxx's mixxxdb.sqlite and imports the playlists and crates you tick: their files, beat grids, hot cues, loops, keys, ratings and colours. Mixxx stays the library you build sets in; nothing is written back to it.")}
+            {t("Adds a Mixxx section beside the playlists, which reads Mixxx's mixxxdb.sqlite and shows its playlists and crates: open one, then copy it into your playlists with its files, beat grid, hot cues, loops, keys, ratings and colours. Mixxx stays the library you build sets in; nothing is written back to it. The libraries you open are remembered, and you can point the section at another one or add a second beside it.")}
           </Note>
         </Section>
         {/* RBXport's own opt-in (#1238), not on rekordbox's Browse tab. */}

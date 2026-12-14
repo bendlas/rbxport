@@ -417,7 +417,7 @@ async function realBackend(): Promise<Backend> {
     importMixxx: (path, ids, confirmReplace, atRoot = false) =>
       importReplacing("import_mixxx", { path, ids: [...ids], atRoot }, confirmReplace),
     mixxxTracks: (path, list) => invoke<MixxxTrack[]>("mixxx_tracks", { path, list }),
-    mixxxDefaultLibrary: () => invoke<string | null>("mixxx_default_library"),
+    mixxxDefaultLibrary: (known) => invoke<string | null>("mixxx_default_library", { known }),
     mixxxLibraryAt: (path) => invoke<MixxxLibrary>("mixxx_library_at", { path }),
     chooseMixxxLibrary: async () => {
       const { open } = await import("@tauri-apps/plugin-dialog");

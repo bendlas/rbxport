@@ -30,17 +30,34 @@ export interface MixxxPaneProps {
   path: string;
   /** The collection's size and schema, for the heading's own panel. */
   library?: { tracks: number; schemaVersion: number } | undefined;
-  /** The list whose tracks to show: `mixxx:p:<id>`, `mixxx:c:<id>` or a folder. */
+  /** The list whose tracks to show, as the backend names it: `mixxx:p:<id>`,
+   *  `mixxx:c:<id>` or the folder over either. `node.id` carries the library
+   *  too, so it cannot be used for this. */
+  list?: string;
+  /** The row itself: its name and which kind of Mixxx row it is. */
   node: TreeNode;
+  /** How many libraries the section holds, so the heading knows whether
+   *  forgetting this one leaves anything. */
+  count?: number;
+  /** Why this library could not be read, when it could not be. */
+  problem?: string | undefined;
   /** Copy this node's list into the library. */
   onCopy: (node: TreeNode) => void;
+  /** Point this library's entry at another file. */
+  onChange?: (() => void) | undefined;
+  /** Stop showing this library, here and on the next start. */
+  onForget?: (() => void) | undefined;
+  /** Show another Mixxx library beside this one. */
+  onAdd?: (() => void) | undefined;
   /** A copy is running, so the button waits rather than queueing a second. */
   copying?: boolean;
   /** Read-only library: copying is refused before it starts. */
   readOnly?: boolean;
 }
 
-export function MixxxPane({ path, node, library, onCopy, copying = false, readOnly = false }: MixxxPaneProps) {
+export function MixxxPane({
+  path, node, library, list, count = 1, problem, onCopy, onChange, onForget, onAdd, copying = false, readOnly = false,
+}: MixxxPaneProps) {
   const [tracks, setTracks] = useState<MixxxTrack[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   // The heading is not a list: it says what is behind it and how to pick one.
@@ -54,7 +71,7 @@ export function MixxxPane({ path, node, library, onCopy, copying = false, readOn
     void (async () => {
       try {
         const backend = await getBackend();
-        const rows = await backend.mixxxTracks(path, node.id);
+        const rows = await backend.mixxxTracks(path, list ?? node.id);
         if (live) setTracks(rows);
       } catch (e) {
         if (live) setFailure(errorMessage(e));
@@ -63,7 +80,7 @@ export function MixxxPane({ path, node, library, onCopy, copying = false, readOn
     return () => {
       live = false;
     };
-  }, [path, node.id, heading]);
+  }, [path, node.id, list, heading]);
 
   // Counted rather than filtered: the pane renders what it fetched, whole.
   const missing = useMemo(() => {
@@ -79,18 +96,50 @@ export function MixxxPane({ path, node, library, onCopy, copying = false, readOn
         <header className={styles.head}>
           <h2 className={styles.name}>{node.name}</h2>
           <span className={styles.count}>
-            {library === undefined
-              ? "Mixxx's own library"
-              : `${library.tracks.toLocaleString()} tracks · schema ${library.schemaVersion}`}
+            {problem !== undefined
+              ? "cannot be read"
+              : library === undefined
+                ? "Mixxx's own library"
+                : `${library.tracks.toLocaleString()} tracks · schema ${library.schemaVersion}`}
           </span>
+          {onChange === undefined ? null : (
+            <button type="button" className={styles.action} onClick={onChange}>Change…</button>
+          )}
+          {onForget === undefined ? null : (
+            <button type="button" className={styles.action} onClick={onForget}>Forget</button>
+          )}
+          {onAdd === undefined ? null : (
+            <button type="button" className={styles.action} onClick={onAdd}>Add library…</button>
+          )}
         </header>
         <div className={styles.intro}>
-          <p>Mixxx&apos;s playlists and crates are in the tree, in Mixxx&apos;s own order.</p>
-          <p>
-            A list opens on its tracks, and <strong>Copy</strong> brings it into your playlists. A copy is one of
-            yours from then on: it keeps no link back to Mixxx.
-          </p>
-          <p className={styles.where}>{path}</p>
+          {problem === undefined ? (
+            <>
+              <p>Mixxx&apos;s playlists and crates are in the tree, in Mixxx&apos;s own order.</p>
+              <p>
+                A list opens on its tracks, and <strong>Copy</strong> brings it into your playlists. A copy is one of
+                yours from then on: it keeps no link back to Mixxx.
+              </p>
+              <p className={styles.where}>{path}</p>
+              <p className={styles.where}>
+                This library stays in the tree after a restart. <strong>Change…</strong> points it at another file,
+                <strong>Forget</strong> takes it out, and <strong>Add library…</strong> shows a second one beside it —
+                another install, or a stick.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className={styles.failure} role="alert">{problem}</p>
+              <p className={styles.where}>
+                {path === "" ? "Mixxx's own place could not be found." : path}
+              </p>
+              <p>
+                <strong>Change…</strong> points it somewhere else and <strong>Forget</strong> removes it from the
+                tree; neither touches the file.
+              </p>
+              {count > 1 ? null : <p>With no Mixxx library in the tree, File › Import Mixxx Library… brings one back.</p>}
+            </>
+          )}
         </div>
       </section>
     );
