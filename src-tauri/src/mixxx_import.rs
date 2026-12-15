@@ -312,7 +312,7 @@ pub async fn import_mixxx<R: tauri::Runtime>(
                 // Remember the merge base for a later writeback. A sidecar
                 // that cannot be written does not undo an import that already
                 // committed; the next import or first sync records it again.
-                let records = crate::mixxx_sync::import_records(writer.library().connection(), &mixxx, &collection, &report)?;
+                let records = crate::mixxx_sync::import_records(writer.library().connection(), &share, &mixxx, &collection, &report)?;
                 if let Err(error) = rbl_mixxx_write::record_import(
                     &rbl_mixxx_write::default_state_root(),
                     std::path::Path::new(&path),
@@ -367,6 +367,92 @@ pub async fn import_mixxx<R: tauri::Runtime>(
         crate::commands::announce_history(&app, &state_for_reload);
     }
     Ok(report)
+}
+
+/// A Mixxx track's beat grid as the deck's `track_beats` bytes: seven bytes a
+/// beat (little-endian ms, beat number, little-endian tempo x100), on rbxport's
+/// true-audio timeline.
+#[tauri::command]
+pub async fn mixxx_track_beats(path: String, id: i64) -> AppResult<tauri::ipc::Response> {
+    blocking("mixxx_track_beats", move || {
+        let library = MixxxLibrary::open(&path).map_err(|error| mixxx_error(&error))?;
+        let row = library
+            .track(id)
+            .map_err(|error| mixxx_error(&error))?
+            .ok_or_else(|| AppError::new(ErrorKind::NotFound, "That track is not in the Mixxx library."))?;
+        Ok(mixxx_beats_bytes(&row))
+    })
+    .await
+    .map(tauri::ipc::Response::new)
+}
+
+fn mixxx_beats_bytes(row: &rbl_mixxx::TrackRow) -> Vec<u8> {
+    let Some(samplerate) = row.samplerate.filter(|rate| *rate > 0) else { return Vec::new() };
+    let Some(version) = row.beats_version.as_deref() else { return Vec::new() };
+    let Some(beats) = row.beats.as_deref() else { return Vec::new() };
+    let Some(grid) = rbl_mixxx::decode_grid(version, beats) else { return Vec::new() };
+    let shift = rbl_mixxx::Offset::for_path(&row.location).millis
+        - rbl_core::mpeg::rekordbox_offset_ms(std::path::Path::new(&row.location));
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped into the u32 range")]
+    let duration_ms = (row.duration_secs.max(0.0) * 1000.0).round().clamp(0.0, f64::from(u32::MAX)) as u32;
+    let mut times: Vec<(u32, u16)> = Vec::new();
+    match grid {
+        rbl_mixxx::Grid::Constant(grid) => {
+            let Some(bpm_x100) = bpm_x100(grid.bpm) else { return Vec::new() };
+            let anchor = rbl_mixxx::time_of(grid.first_beat_frame, samplerate);
+            if duration_ms == 0 {
+                let ms = shift_ms(i64::from(anchor), shift);
+                times.push((ms, bpm_x100));
+            } else {
+                let period = 60_000.0 / (f64::from(bpm_x100) / 100.0);
+                let mut k = 0_u32;
+                loop {
+                    #[allow(clippy::cast_possible_truncation, reason = "bounded by the 100,000-beat cap")]
+                    let offset = (f64::from(k) * period).round() as i64;
+                    let raw = i64::from(anchor) + offset;
+                    if raw > i64::from(duration_ms) || k > 100_000 {
+                        break;
+                    }
+                    let ms = shift_ms(raw, shift);
+                    if times.last().is_none_or(|(last, _)| ms > *last) {
+                        times.push((ms, bpm_x100));
+                    }
+                    k += 1;
+                }
+            }
+        }
+        rbl_mixxx::Grid::Variable(map) => {
+            let Some(bpm_x100) = bpm_x100(row.bpm.unwrap_or(0.0)) else { return Vec::new() };
+            for frame in map.beats {
+                let raw = i64::from(rbl_mixxx::time_of(frame, samplerate));
+                let ms = shift_ms(raw, shift);
+                if times.last().is_none_or(|(last, _)| ms > *last) {
+                    times.push((ms, bpm_x100));
+                }
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(times.len() * 7);
+    for (index, (time_ms, tempo_x100)) in times.iter().enumerate() {
+        out.extend_from_slice(&time_ms.to_le_bytes());
+        out.push(u8::try_from(index % 4 + 1).unwrap_or(1));
+        out.extend_from_slice(&tempo_x100.to_le_bytes());
+    }
+    out
+}
+
+fn shift_ms(raw: i64, shift: i64) -> u32 {
+    u32::try_from((raw + shift).max(0)).unwrap_or(u32::MAX)
+}
+
+fn bpm_x100(bpm: f64) -> Option<u16> {
+    if !bpm.is_finite() || bpm <= 0.0 {
+        return None;
+    }
+    let value = (bpm * 100.0).round();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked to fit u16")]
+    let value = value as u16;
+    (value >= 1).then_some(value)
 }
 
 #[cfg(test)]

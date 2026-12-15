@@ -4,21 +4,32 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::patch::{CueValue, GridValue};
 use crate::{refused, Result};
 
 /// The sidecar format version this crate writes.
-pub const STATE_VERSION: u32 = 1;
+///
+/// Version 2 added ratings, cues, grid and gain. Older files load with those
+/// fields absent (`None`) and get a baseline on the first sync that enables
+/// the field.
+pub const STATE_VERSION: u32 = 2;
 
 /// The last value both sides agreed on, per field this crate syncs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Base {
     pub play_count: i64,
     pub last_played_at: Option<String>,
+    pub rating: Option<i64>,
+    pub cues: Option<Vec<CueValue>>,
+    pub grid: Option<GridValue>,
+    pub grid_known: bool,
+    pub gain: Option<f64>,
+    pub gain_known: bool,
 }
 
 /// One track's identity and merge base.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackState {
     /// Mixxx's `library.id`.
     pub mixxx_id: i64,
@@ -34,7 +45,7 @@ pub struct TrackState {
 }
 
 /// One Mixxx library's sidecar file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct State {
     pub version: u32,

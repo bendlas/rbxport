@@ -228,9 +228,33 @@ export function AdvancedPane({ tab, summary }: {
             disabled={!advanced.mixxxIntegration}
             onChange={(mixxxWritePlayCounts) => set({ mixxxWritePlayCounts })}
           />
-          <Note failed={advanced.mixxxWritePlayCounts}>
-            {t("Adds File › Sync with Mixxx… for play counts and last played. Only fields rbxport changed since the last import are written back, Mixxx must be closed, and a timestamped backup of mixxxdb.sqlite is made first. Conflicting changes are shown and never overwritten. Off by default.")}
+          <Note failed={advanced.mixxxWritePlayCounts || advanced.mixxxWriteRatings || advanced.mixxxWriteCues || advanced.mixxxWriteGrid || advanced.mixxxWriteGain}>
+            {t("Adds File › Sync with Mixxx…. Only fields rbxport changed since the last import are written back, Mixxx must be closed, and a timestamped backup of mixxxdb.sqlite is made first. Conflicting changes are shown and never overwritten. Each field below is opt-in and off by default.")}
           </Note>
+          <Toggle
+            label={t("Write ratings back to Mixxx")}
+            checked={advanced.mixxxWriteRatings}
+            disabled={!advanced.mixxxIntegration}
+            onChange={(mixxxWriteRatings) => set({ mixxxWriteRatings })}
+          />
+          <Toggle
+            label={t("Write cues and loops back to Mixxx")}
+            checked={advanced.mixxxWriteCues}
+            disabled={!advanced.mixxxIntegration}
+            onChange={(mixxxWriteCues) => set({ mixxxWriteCues })}
+          />
+          <Toggle
+            label={t("Write beat grids back to Mixxx")}
+            checked={advanced.mixxxWriteGrid}
+            disabled={!advanced.mixxxIntegration}
+            onChange={(mixxxWriteGrid) => set({ mixxxWriteGrid })}
+          />
+          <Toggle
+            label={t("Write Auto Gain back to Mixxx as ReplayGain")}
+            checked={advanced.mixxxWriteGain}
+            disabled={!advanced.mixxxIntegration}
+            onChange={(mixxxWriteGain) => set({ mixxxWriteGain })}
+          />
         </Section>
         {/* RBXport's own opt-in (#1238), not on rekordbox's Browse tab. */}
         <Section title="Audio file tags">

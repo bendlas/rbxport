@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use rbl_mixxx_fixture::Fixture;
 
 use crate::{
-    apply_with, is_mixxx_process, merge, preview_with, record_import, revert_with, FieldValue,
-    ImportRecord, Merged, RbxportTrack,
+    apply_with, canonical_grid, cues_from_mixxx, gain_of_mixxx, grid_from_mixxx, is_mixxx_process,
+    merge, preview_with, preview_with_stages, record_import, revert_with, CueValue, FieldValue,
+    GridValue, ImportRecord, Merged, RbxportTrack, Stages,
 };
 
 struct Track {
@@ -40,6 +41,10 @@ fn rbxport_track(track: &Track, content_id: &str, play_count: i64, last_played_a
         path: track.path.clone(),
         play_count,
         last_played_at: last_played_at.map(str::to_owned),
+        rating: 0,
+        cues: Vec::new(),
+        grid: None,
+        gain: None,
     }
 }
 
@@ -52,6 +57,10 @@ fn import_record(track: &Track, content_id: &str, play_count: i64, last_played_a
         samplerate: track.samplerate,
         play_count,
         last_played_at: last_played_at.map(str::to_owned),
+        rating: 0,
+        cues: Vec::new(),
+        grid: None,
+        gain: None,
     }
 }
 
@@ -99,11 +108,11 @@ fn mixxx_process_names_are_recognised() {
 
 #[test]
 fn a_three_way_merge_names_who_changed() {
-    assert!(matches!(merge(2, 2, 2), Merged::Same { advance_base: false }));
-    assert!(matches!(merge(2, 3, 3), Merged::Same { advance_base: true }));
-    assert!(matches!(merge(2, 3, 2), Merged::Mine));
-    assert!(matches!(merge(2, 2, 3), Merged::Theirs));
-    assert!(matches!(merge(2, 3, 4), Merged::Both));
+    assert!(matches!(merge(&2, &2, &2), Merged::Same { advance_base: false }));
+    assert!(matches!(merge(&2, &3, &3), Merged::Same { advance_base: true }));
+    assert!(matches!(merge(&2, &3, &2), Merged::Mine));
+    assert!(matches!(merge(&2, &2, &3), Merged::Theirs));
+    assert!(matches!(merge(&2, &3, &4), Merged::Both));
 }
 
 #[test]
@@ -404,4 +413,188 @@ fn schema_40_is_supported_too() {
     assert_eq!(preview.schema, 40);
     apply_with(root.path(), &mixxx.db, &preview, false).unwrap();
     assert_eq!(mixxx_value(&mixxx, id).0, 2);
+}
+
+
+#[test]
+fn ratings_write_back_with_a_conflict_and_revert() {
+    let mixxx = Fixture::new();
+    let id = mixxx.add_track("One", "Artist");
+    mixxx.conn().execute("UPDATE library SET rating = 2 WHERE id = ?1", [id]).unwrap();
+    let track = mixxx_track(&mixxx, id);
+    let root = state_root();
+    let mut record = import_record(&track, "c1", 0, None);
+    record.rating = 2;
+    record_import(root.path(), &mixxx.db, 39, &[record]).unwrap();
+
+    let mut rbxport = rbxport_track(&track, "c1", 0, None);
+    rbxport.rating = 5;
+    let stages = Stages { ratings: true, ..Stages::default() };
+    let preview = preview_with_stages(root.path(), &mixxx.db, &[rbxport.clone()], stages, false).unwrap();
+    assert_eq!(preview.changes.len(), 1);
+    assert_eq!(preview.changes[0].from, FieldValue::Rating(2));
+    assert_eq!(preview.changes[0].to, FieldValue::Rating(5));
+    let patch = apply_with(root.path(), &mixxx.db, &preview, false).unwrap();
+    let rating: i64 = mixxx.conn().query_row("SELECT rating FROM library WHERE id = ?1", [id], |row| row.get(0)).unwrap();
+    assert_eq!(rating, 5);
+    revert_with(root.path(), &mixxx.db, &patch.id, false).unwrap();
+    let rating: i64 = mixxx.conn().query_row("SELECT rating FROM library WHERE id = ?1", [id], |row| row.get(0)).unwrap();
+    assert_eq!(rating, 2);
+
+    // Both sides moved differently: a conflict, never written.
+    mixxx.conn().execute("UPDATE library SET rating = 4 WHERE id = ?1", [id]).unwrap();
+    rbxport.rating = 3;
+    let preview = preview_with_stages(root.path(), &mixxx.db, &[rbxport], stages, false).unwrap();
+    assert!(preview.changes.is_empty());
+    assert_eq!(preview.conflicts.len(), 1);
+    assert_eq!(preview.conflicts[0].target, FieldValue::Rating(4));
+}
+
+#[test]
+fn cues_replace_only_the_mapped_types_and_revert_cleanly() {
+    let mixxx = Fixture::new();
+    let id = mixxx.add_track("One", "Artist");
+    mixxx.add_hot_cue(id, 0, 1000, "drop", 0xF2_3F_2C);
+    // An analyser marker rbxport does not own: it must survive every write.
+    mixxx.conn().execute(
+        "INSERT INTO cues (track_id, type, position, length, hotcue, label, color)
+         VALUES (?1, 8, 0, 0, -1, '', 0)",
+        [id],
+    ).unwrap();
+    let track = mixxx_track(&mixxx, id);
+    let library = rbl_mixxx::Library::open(&mixxx.db).unwrap();
+    let target_cues = cues_from_mixxx(&library.cues(id).unwrap(), 44_100);
+    assert_eq!(target_cues.len(), 1);
+    let root = state_root();
+    let mut record = import_record(&track, "c1", 0, None);
+    record.cues = target_cues.clone();
+    record_import(root.path(), &mixxx.db, 39, &[record]).unwrap();
+
+    let mut rbxport = rbxport_track(&track, "c1", 0, None);
+    rbxport.cues = vec![
+        CueValue { kind: 1, position_ms: 1500, length_ms: 0, hotcue: 0, label: "new".to_owned(), colour: 5 },
+        CueValue { kind: 4, position_ms: 3000, length_ms: 500, hotcue: -1, label: String::new(), colour: 2 },
+    ];
+    let stages = Stages { cues: true, ..Stages::default() };
+    let preview = preview_with_stages(root.path(), &mixxx.db, &[rbxport.clone()], stages, false).unwrap();
+    assert_eq!(preview.changes.len(), 1);
+    match (&preview.changes[0].from, &preview.changes[0].to) {
+        (FieldValue::Cues(from), FieldValue::Cues(to)) => {
+            assert_eq!(from.len(), 1);
+            assert_eq!(to.len(), 2);
+        }
+        other => panic!("unexpected change {other:?}"),
+    }
+    let patch = apply_with(root.path(), &mixxx.db, &preview, false).unwrap();
+    let conn = mixxx.conn();
+    let mut statement = conn
+        .prepare("SELECT type, position, length, hotcue, label, color FROM cues WHERE track_id = ?1 ORDER BY type, position")
+        .unwrap();
+    let rows: Vec<(i64, i64, i64, i64, String, i64)> = statement
+        .query_map([id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(rows.len(), 3, "the type 8 marker stays");
+    assert_eq!(rows[0], (1, 132_300, 0, 0, "new".to_owned(), 0x3F_C0_40));
+    assert_eq!(rows[1], (4, 264_600, 44_100, -1, String::new(), 0xF2_3F_2C));
+    assert_eq!(rows[2].0, 8);
+    let reread = cues_from_mixxx(&library.cues(id).unwrap(), 44_100);
+    assert_eq!(reread, rbxport.cues);
+
+    revert_with(root.path(), &mixxx.db, &patch.id, false).unwrap();
+    let reread = cues_from_mixxx(&library.cues(id).unwrap(), 44_100);
+    assert_eq!(reread.len(), 1);
+    assert_eq!(reread[0], target_cues[0]);
+    let type8: i64 = mixxx.conn().query_row("SELECT COUNT(*) FROM cues WHERE track_id = ?1 AND type = 8", [id], |row| row.get(0)).unwrap();
+    assert_eq!(type8, 1);
+}
+
+#[test]
+fn a_grid_writes_its_protobuf_and_reverts() {
+    let mixxx = Fixture::new();
+    let id = mixxx.add_track("One", "Artist");
+    mixxx.set_beat_grid(id, 500, 128.0);
+    let track = mixxx_track(&mixxx, id);
+    let library = rbl_mixxx::Library::open(&mixxx.db).unwrap();
+    let row = library.track(id).unwrap().unwrap();
+    let target_grid = grid_from_mixxx(&row).unwrap();
+    assert_eq!(target_grid, GridValue { anchor_ms: 500, bpm_x100: 12_800, beats_ms: Vec::new() });
+    let root = state_root();
+    let mut record = import_record(&track, "c1", 0, None);
+    record.grid = Some(target_grid.clone());
+    record_import(root.path(), &mixxx.db, 39, &[record]).unwrap();
+
+    let mut rbxport = rbxport_track(&track, "c1", 0, None);
+    rbxport.grid = Some(GridValue { anchor_ms: 1000, bpm_x100: 12_450, beats_ms: Vec::new() });
+    let stages = Stages { grid: true, ..Stages::default() };
+    let preview = preview_with_stages(root.path(), &mixxx.db, &[rbxport.clone()], stages, false).unwrap();
+    assert_eq!(preview.changes.len(), 1);
+    let patch = apply_with(root.path(), &mixxx.db, &preview, false).unwrap();
+    let row = library.track(id).unwrap().unwrap();
+    assert_eq!(grid_from_mixxx(&row), rbxport.grid);
+    assert_eq!(row.beats_version.as_deref(), Some("BeatGrid-2.0"));
+    assert!((row.bpm.unwrap() - 124.5).abs() < 1e-9);
+    assert!(row.bpm_lock);
+    revert_with(root.path(), &mixxx.db, &patch.id, false).unwrap();
+    let row = library.track(id).unwrap().unwrap();
+    assert_eq!(grid_from_mixxx(&row), Some(target_grid));
+    assert!((row.bpm.unwrap() - 128.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_variable_grid_round_trips_as_a_beat_map() {
+    let mixxx = Fixture::new();
+    let id = mixxx.add_track("One", "Artist");
+    let track = mixxx_track(&mixxx, id);
+    let root = state_root();
+    record_import(root.path(), &mixxx.db, 39, &[import_record(&track, "c1", 0, None)]).unwrap();
+    let mut rbxport = rbxport_track(&track, "c1", 0, None);
+    let map = canonical_grid(&[0, 500, 1100], None).unwrap();
+    assert_eq!(map.beats_ms, vec![0, 500, 1100]);
+    rbxport.grid = Some(map.clone());
+    let stages = Stages { grid: true, ..Stages::default() };
+    let preview = preview_with_stages(root.path(), &mixxx.db, &[rbxport], stages, false).unwrap();
+    apply_with(root.path(), &mixxx.db, &preview, false).unwrap();
+    let row = rbl_mixxx::Library::open(&mixxx.db).unwrap().track(id).unwrap().unwrap();
+    assert_eq!(row.beats_version.as_deref(), Some("BeatMap-1.0"));
+    assert_eq!(grid_from_mixxx(&row), Some(map));
+}
+
+#[test]
+fn gain_writes_ratio_and_reverts_to_null() {
+    let mixxx = Fixture::new();
+    let id = mixxx.add_track("One", "Artist");
+    let track = mixxx_track(&mixxx, id);
+    let root = state_root();
+    record_import(root.path(), &mixxx.db, 39, &[import_record(&track, "c1", 0, None)]).unwrap();
+    let mut rbxport = rbxport_track(&track, "c1", 0, None);
+    rbxport.gain = Some(1.5);
+    let stages = Stages { gain: true, ..Stages::default() };
+    let preview = preview_with_stages(root.path(), &mixxx.db, &[rbxport], stages, false).unwrap();
+    assert_eq!(preview.changes.len(), 1);
+    assert_eq!(preview.changes[0].from, FieldValue::Gain(None));
+    assert_eq!(preview.changes[0].to, FieldValue::Gain(Some(1.5)));
+    let patch = apply_with(root.path(), &mixxx.db, &preview, false).unwrap();
+    let row = rbl_mixxx::Library::open(&mixxx.db).unwrap().track(id).unwrap().unwrap();
+    assert_eq!(gain_of_mixxx(&row), Some(1.5));
+    revert_with(root.path(), &mixxx.db, &patch.id, false).unwrap();
+    let row = rbl_mixxx::Library::open(&mixxx.db).unwrap().track(id).unwrap().unwrap();
+    assert_eq!(gain_of_mixxx(&row), None);
+}
+
+#[test]
+fn disabled_stages_are_left_alone() {
+    let mixxx = Fixture::new();
+    let id = mixxx.add_track("One", "Artist");
+    let track = mixxx_track(&mixxx, id);
+    let root = state_root();
+    record_import(root.path(), &mixxx.db, 39, &[import_record(&track, "c1", 0, None)]).unwrap();
+    let mut rbxport = rbxport_track(&track, "c1", 5, Some("2025-01-01 00:00:00"));
+    rbxport.rating = 4;
+    rbxport.gain = Some(2.0);
+    let preview = preview_with_stages(root.path(), &mixxx.db, &[rbxport], Stages::default(), false).unwrap();
+    assert!(preview.changes.is_empty());
+    assert!(preview.conflicts.is_empty());
+    assert_eq!(preview.mixxx_changes, 0);
 }

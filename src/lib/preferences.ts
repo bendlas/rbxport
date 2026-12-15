@@ -364,6 +364,14 @@ export interface AdvancedPreferences {
    * default and never inherited from an older preference store.
    */
   mixxxWritePlayCounts: boolean;
+  /** Write ratings back to Mixxx (stage 2). Off unless stored true. */
+  mixxxWriteRatings: boolean;
+  /** Write cues and loops back to Mixxx (stage 3). Off unless stored true. */
+  mixxxWriteCues: boolean;
+  /** Write the beat grid back to Mixxx (stage 4). Off unless stored true. */
+  mixxxWriteGrid: boolean;
+  /** Write Auto Gain back as Mixxx ReplayGain (stage 5). Off unless stored true. */
+  mixxxWriteGain: boolean;
   /**
    * The Mixxx libraries the rail's Mixxx section shows, in rail order. An
    * entry is a `mixxxdb.sqlite` path, or {@link MIXXX_DEFAULT_LIBRARY} for
@@ -525,6 +533,10 @@ export const DEFAULT_PREFERENCES: Preferences = {
     protectLibrary: true,
     mixxxIntegration: false,
     mixxxWritePlayCounts: false,
+    mixxxWriteRatings: false,
+    mixxxWriteCues: false,
+    mixxxWriteGrid: false,
+    mixxxWriteGain: false,
     mixxxLibraries: [],
     writeMetadataTags: false,
     doubleClickToEdit: false,
@@ -749,6 +761,10 @@ export function sanitisePreferences(value: unknown): Preferences {
       // Likewise: a preference stored before Mixxx import existed is off.
       mixxxIntegration: bool(advanced.mixxxIntegration, false),
       mixxxWritePlayCounts: bool(advanced.mixxxWritePlayCounts, false),
+      mixxxWriteRatings: bool(advanced.mixxxWriteRatings, false),
+      mixxxWriteCues: bool(advanced.mixxxWriteCues, false),
+      mixxxWriteGrid: bool(advanced.mixxxWriteGrid, false),
+      mixxxWriteGain: bool(advanced.mixxxWriteGain, false),
       mixxxLibraries: mixxxLibraryEntries(advanced.mixxxLibraries),
       doubleClickToEdit: bool(advanced.doubleClickToEdit, d.advanced.doubleClickToEdit),
       myTagComments: bool(advanced.myTagComments, d.advanced.myTagComments),

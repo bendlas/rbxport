@@ -29,13 +29,29 @@ const preview: MixxxSyncPreview = {
   library: "/music/mixxxdb.sqlite",
   schemaVersion: 39,
   mixxxRunning: false,
-  changes: [{
-    mixxxId: 1,
-    contentId: "c1",
-    label: "Artist — One",
-    from: { kind: "playCount", value: 2 },
-    to: { kind: "playCount", value: 3 },
-  }],
+  changes: [
+    {
+      mixxxId: 1,
+      contentId: "c1",
+      label: "Artist — One",
+      from: { kind: "playCount", value: 2 },
+      to: { kind: "playCount", value: 3 },
+    },
+    {
+      mixxxId: 1,
+      contentId: "c1",
+      label: "Artist — One",
+      from: { kind: "rating", value: 2 },
+      to: { kind: "rating", value: 5 },
+    },
+    {
+      mixxxId: 1,
+      contentId: "c1",
+      label: "Artist — One",
+      from: { kind: "gain", value: null },
+      to: { kind: "gain", value: 1.0 },
+    },
+  ],
   conflicts: [{
     mixxxId: 2,
     contentId: "c2",
@@ -65,9 +81,13 @@ it("shows the changes, the conflicts left alone and why rows were skipped", () =
   act(() => root.render(
     <MixxxSyncDialog preview={preview} patches={[]} busy={false} onApply={vi.fn()} onRevert={vi.fn()} onClose={vi.fn()} />,
   ));
-  expect(host.textContent).toContain("1 changes to write, 1 conflicts");
+  expect(host.textContent).toContain("3 changes to write, 1 conflicts");
   expect([...host.querySelectorAll("[data-testid='mixxx-sync-changes'] li")].map((li) => li.textContent))
-    .toEqual(["Artist — One — Play count: 2 → 3"]);
+    .toEqual([
+      "Artist — One — Play count: 2 → 3",
+      "Artist — One — Rating: 2 → 5",
+      "Artist — One — Gain: None → 0.0 dB",
+    ]);
   expect([...host.querySelectorAll("[data-testid='mixxx-sync-conflicts'] li")].map((li) => li.textContent))
     .toEqual(["Artist — Two — Play count: rbxport 4, Mixxx 5"]);
   expect([...host.querySelectorAll("[data-testid='mixxx-sync-skipped'] li")].map((li) => li.textContent))

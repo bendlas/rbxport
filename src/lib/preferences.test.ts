@@ -51,11 +51,14 @@ describe("the Mixxx libraries", () => {
     expect(sanitisePreferences({ advanced: { mixxxIntegration: true } }).advanced.mixxxLibraries).toEqual([]);
   });
 
-  it("the Mixxx writeback switch is off unless stored true", () => {
-    expect(DEFAULT_PREFERENCES.advanced.mixxxWritePlayCounts).toBe(false);
-    expect(sanitisePreferences({ advanced: { mixxxIntegration: true } }).advanced.mixxxWritePlayCounts).toBe(false);
-    expect(sanitisePreferences({ advanced: { mixxxWritePlayCounts: true } }).advanced.mixxxWritePlayCounts).toBe(true);
-    expect(sanitisePreferences({ advanced: { mixxxWritePlayCounts: "yes" } }).advanced.mixxxWritePlayCounts).toBe(false);
+  it("the Mixxx writeback switches are off unless stored true", () => {
+    const keys = ["mixxxWritePlayCounts", "mixxxWriteRatings", "mixxxWriteCues", "mixxxWriteGrid", "mixxxWriteGain"] as const;
+    for (const key of keys) {
+      expect(DEFAULT_PREFERENCES.advanced[key]).toBe(false);
+      expect(sanitisePreferences({ advanced: { mixxxIntegration: true } }).advanced[key]).toBe(false);
+      expect(sanitisePreferences({ advanced: { [key]: true } }).advanced[key]).toBe(true);
+      expect(sanitisePreferences({ advanced: { [key]: "yes" } }).advanced[key]).toBe(false);
+    }
   });
 });
 

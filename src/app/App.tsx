@@ -34,7 +34,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useS
 import { droppedFilePaths, getBackend, rememberDroppedFileLocations, subscribeNativeFileDrops } from "@/ipc/client";
 import type {
   Backend, DeckId, DeckTick, Device, ImportReport, LibraryProblem, LibrarySummary, MixxxLibrary, MixxxSyncPatch,
-  MixxxSyncPreview, MixxxTrack, RowDto,
+  MixxxSyncPreview, MixxxSyncStage, MixxxTrack, RowDto,
   SortColumn, TrackField, TreeNode, ViewSpec,
 } from "@/ipc/types";
 import { TREE_ROOT } from "@/ipc/types";
@@ -616,7 +616,7 @@ function AppBody() {
   // The Log window, the same way again: clicking the status bar's message
   // opens it, or brings the open one to the front.
   const [logOpen, setLogOpen] = useState(false);
-  const [mixxxSync, setMixxxSync] = useState<{ path: string; preview: MixxxSyncPreview; patches: MixxxSyncPatch[] } | null>(null);
+  const [mixxxSync, setMixxxSync] = useState<{ path: string; stages: MixxxSyncStage[]; preview: MixxxSyncPreview; patches: MixxxSyncPatch[] } | null>(null);
   const [mixxxSyncBusy, setMixxxSyncBusy] = useState(false);
   const openLogWindow = useCallback(() => {
     void getBackend().then(backend => backend.openLogWindow()).then(opened => { if (!opened) setLogOpen(true); })
@@ -2830,17 +2830,27 @@ function AppBody() {
     }
   }, [advancedPrefs.mixxxLibraries, storeMixxxEntry, loadMixxxLibrary, report, refuse]);
 
+  const mixxxWriteStages = useMemo<MixxxSyncStage[]>(() => {
+    const stages: MixxxSyncStage[] = [];
+    if (advancedPrefs.mixxxWritePlayCounts) stages.push("playCounts");
+    if (advancedPrefs.mixxxWriteRatings) stages.push("ratings");
+    if (advancedPrefs.mixxxWriteCues) stages.push("cues");
+    if (advancedPrefs.mixxxWriteGrid) stages.push("grid");
+    if (advancedPrefs.mixxxWriteGain) stages.push("gain");
+    return stages;
+  }, [advancedPrefs.mixxxWritePlayCounts, advancedPrefs.mixxxWriteRatings, advancedPrefs.mixxxWriteCues, advancedPrefs.mixxxWriteGrid, advancedPrefs.mixxxWriteGain]);
+
   /**
-   * File › Sync with Mixxx…: preview the play-count and last-played changes
-   * rbxport made since the last sync, and apply them once Mixxx is closed.
+   * File › Sync with Mixxx…: preview the changes rbxport made since the last
+   * sync for the enabled stages, and apply them once Mixxx is closed.
    */
   const syncMixxxFromMenu = useCallback(async () => {
     if (!advancedPrefs.mixxxIntegration) {
       refuse("Syncing with Mixxx is off. Turn on Preferences › Advanced › Mixxx › Import from a Mixxx library.");
       return;
     }
-    if (!advancedPrefs.mixxxWritePlayCounts) {
-      refuse("Writing back to Mixxx is off. Turn on Preferences › Advanced › Mixxx › Write play counts and last played back to Mixxx.");
+    if (mixxxWriteStages.length === 0) {
+      refuse("Writing back to Mixxx is off. Turn on at least one field under Preferences › Advanced › Mixxx.");
       return;
     }
     report("Reading the Mixxx library…");
@@ -2854,15 +2864,15 @@ function AppBody() {
         path = picked.path;
       }
       const [preview, patches] = await Promise.all([
-        backend.mixxxSyncPreview(path),
+        backend.mixxxSyncPreview(path, mixxxWriteStages),
         backend.mixxxSyncPatches(path),
       ]);
-      setMixxxSync({ path, preview, patches });
+      setMixxxSync({ path, stages: mixxxWriteStages, preview, patches });
       setNote(null);
     } catch (e) {
       refuse(e instanceof Error ? e.message : "That Mixxx library could not be read.");
     }
-  }, [advancedPrefs.mixxxIntegration, advancedPrefs.mixxxWritePlayCounts, advancedPrefs.mixxxLibraries, mixxxLibraries, report, refuse]);
+  }, [advancedPrefs.mixxxIntegration, mixxxWriteStages, advancedPrefs.mixxxLibraries, mixxxLibraries, report, refuse]);
 
   const applyMixxxSync = useCallback(async () => {
     const active = mixxxSync;
@@ -2870,7 +2880,7 @@ function AppBody() {
     setMixxxSyncBusy(true);
     try {
       const backend = await getBackend();
-      const applied = await backend.mixxxSyncApply(active.path);
+      const applied = await backend.mixxxSyncApply(active.path, active.stages);
       report(applied.written === 0
         ? "Recorded the Mixxx sync baseline."
         : `Wrote ${applied.written} ${applied.written === 1 ? "change" : "changes"} to Mixxx. A backup was saved beside mixxxdb.sqlite.`);
@@ -2889,7 +2899,7 @@ function AppBody() {
     try {
       const backend = await getBackend();
       const reverted = await backend.mixxxSyncRevert(active.path, patchId);
-      const preview = await backend.mixxxSyncPreview(active.path);
+      const preview = await backend.mixxxSyncPreview(active.path, active.stages);
       setMixxxSync({
         ...active,
         preview,
@@ -2915,8 +2925,16 @@ function AppBody() {
    * the analysis a library track would get on load is skipped: there is no
    * row for it to be written to, and Mixxx's own grid is Mixxx's.
    */
-  const loadMixxxTrack = useCallback(async (track: MixxxTrack, deck: DeckId) => {
-    await loadOnto(deck, deck === "b" ? setPlayerTrackB : setPlayerTrack, rowFromMixxxTrack(track));
+  const loadMixxxTrack = useCallback(async (track: MixxxTrack, deck: DeckId, libraryPath?: string) => {
+    let beats: Uint8Array | undefined;
+    if (libraryPath) {
+      try {
+        const backend = await getBackend();
+        beats = await backend.mixxxTrackBeats(libraryPath, track.id);
+      } catch { /* the grid is a bonus; the file still plays */ }
+    }
+    const row = { ...rowFromMixxxTrack(track), ...(beats && beats.length > 0 ? { mixxxBeats: beats } : {}) };
+    await loadOnto(deck, deck === "b" ? setPlayerTrackB : setPlayerTrack, row);
   }, [loadOnto]);
 
   const [mixxxCopying, setMixxxCopying] = useState(false);
@@ -4240,7 +4258,7 @@ function AppBody() {
             onForget={() => forgetMixxxLibrary(mixxxIndexOf(mixxxSelection.node.id) ?? 0)}
             onAdd={() => { void pickMixxxLibrary(null); }}
             onCopy={(node) => { void copyMixxxList(node); }}
-            onLoad={(track, deck) => { void loadMixxxTrack(track, deck); }}
+            onLoad={(track, deck) => { void loadMixxxTrack(track, deck, mixxxSelection.view?.library?.path); }}
             onDragTrack={dragMixxxTrack}
             copying={mixxxCopying}
             sending={mixxxSending}

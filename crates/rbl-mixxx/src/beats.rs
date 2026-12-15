@@ -54,6 +54,58 @@ pub enum Grid {
     Variable(BeatMap),
 }
 
+fn varint(mut value: u64, out: &mut Vec<u8>) {
+    loop {
+        let byte = u8::try_from(value & 0x7F).unwrap_or(0);
+        value >>= 7;
+        if value == 0 {
+            out.push(byte);
+            return;
+        }
+        out.push(byte | 0x80);
+    }
+}
+
+fn length_delimited(field: u32, body: &[u8], out: &mut Vec<u8>) {
+    varint(u64::from(field) << 3 | 2, out);
+    varint(u64::try_from(body.len()).unwrap_or(0), out);
+    out.extend_from_slice(body);
+}
+
+fn frame_position_field(frame: i64, out: &mut Vec<u8>) {
+    varint(1 << 3, out);
+    let frame = i32::try_from(frame).unwrap_or(if frame < 0 { i32::MIN } else { i32::MAX });
+    varint(u64::from(u32::from_ne_bytes(frame.to_ne_bytes())), out);
+}
+
+/// `track::io::BeatGrid` bytes: `first_beat { frame_position }`,
+/// `bpm { bpm }`, as `BeatGrid-2.0` holds them.
+#[must_use]
+pub fn encode_beat_grid(first_beat_frame: i64, bpm: f64) -> Vec<u8> {
+    let mut beat = Vec::new();
+    frame_position_field(first_beat_frame, &mut beat);
+    let mut tempo = Vec::new();
+    varint(1 << 3 | 1, &mut tempo);
+    tempo.extend_from_slice(&bpm.to_le_bytes());
+    let mut out = Vec::new();
+    length_delimited(1, &beat, &mut out);
+    length_delimited(2, &tempo, &mut out);
+    out
+}
+
+/// `track::io::BeatMap` bytes: one enabled `Beat { frame_position }` per
+/// entry, as `BeatMap-1.0` holds them.
+#[must_use]
+pub fn encode_beat_map(beats: &[i64]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for &frame in beats {
+        let mut beat = Vec::new();
+        frame_position_field(frame, &mut beat);
+        length_delimited(1, &beat, &mut out);
+    }
+    out
+}
+
 /// `track::io::BeatGrid { Beat first_beat = 1; Bpm bpm = 2; }`, with
 /// `Beat { int32 frame_position = 1; }` and `Bpm { double bpm = 1; }`.
 #[must_use]
@@ -273,6 +325,21 @@ mod tests {
         // Two beats over three seconds: an interval of one and a half
         // seconds, which is 40 BPM.
         assert_eq!(imported.bpm_x100, 4_000);
+    }
+
+    #[test]
+    fn encoded_grids_decode_back() {
+        let grid = encode_beat_grid(44_100, 128.0);
+        let decoded = decode_beat_grid(&grid).unwrap();
+        assert_eq!(decoded.first_beat_frame, 44_100);
+        assert!((decoded.bpm - 128.0).abs() < 1e-9);
+        // A negative frame is sign-extended as int32, not encoded unsigned.
+        let before = decode_beat_grid(&encode_beat_grid(-1_152, 120.0)).unwrap();
+        assert_eq!(before.first_beat_frame, -1_152);
+
+        let map = encode_beat_map(&[0, 44_100, 88_200]);
+        let decoded = decode_beat_map(&map).unwrap();
+        assert_eq!(decoded.beats, vec![0, 44_100, 88_200]);
     }
 
     #[test]

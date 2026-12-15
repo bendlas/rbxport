@@ -679,6 +679,10 @@ pub struct MixxxTrackDto {
 pub enum MixxxSyncValueDto {
     PlayCount(i64),
     LastPlayed(Option<String>),
+    Rating(i64),
+    Cues(String),
+    Grid(String),
+    Gain(Option<f64>),
 }
 
 /// One field a Mixxx sync would write, or did write.

@@ -69,6 +69,8 @@ export interface RowDto {
   extra?: Record<string, string | number | boolean | null>;
   /** Selected Devices database row; Explorer and collection rows omit this. */
   deviceSource?: DeviceTrackSource;
+  /** A Mixxx row's grid (true-audio timeline), pre-fetched when loaded onto a deck. */
+  mixxxBeats?: Uint8Array;
 }
 
 export type TrackSource =
@@ -601,17 +603,19 @@ export interface Backend {
    * folder's id — in Mixxx's own order. Nothing is written.
    */
   mixxxTracks(path: string, list: string): Promise<MixxxTrack[]>;
+  /** A Mixxx track's beat grid, in the same seven-byte beat encoding as `trackBeats`. */
+  mixxxTrackBeats(path: string, id: number): Promise<Uint8Array>;
   /**
-   * What a writeback to the Mixxx library at `path` would change: play counts
-   * and last played only. Reads both libraries and the sidecar; writes
-   * nothing.
+   * What a writeback to the Mixxx library at `path` would change for the
+   * requested stages. Reads both libraries and the sidecar; writes nothing.
    */
-  mixxxSyncPreview(path: string): Promise<MixxxSyncPreview>;
+  mixxxSyncPreview(path: string, stages: readonly MixxxSyncStage[]): Promise<MixxxSyncPreview>;
   /**
-   * Applies the current merge to the Mixxx library at `path`. Mixxx must be
-   * closed; a timestamped backup is made first.
+   * Applies the current merge to the Mixxx library at `path` for the
+   * requested stages. Mixxx must be closed; a timestamped backup is made
+   * first.
    */
-  mixxxSyncApply(path: string): Promise<MixxxSyncApply>;
+  mixxxSyncApply(path: string, stages: readonly MixxxSyncStage[]): Promise<MixxxSyncApply>;
   /** Puts back the Mixxx values one earlier sync replaced. */
   mixxxSyncRevert(path: string, patchId: string): Promise<MixxxSyncPatch>;
   /** The saved writeback patches for the Mixxx library at `path`, oldest first. */
@@ -2051,10 +2055,17 @@ export interface MixxxTrack {
   missing: boolean;
 }
 
+/** The writeback stages File › Sync with Mixxx… can apply. */
+export type MixxxSyncStage = "playCounts" | "ratings" | "cues" | "grid" | "gain";
+
 /** A field value in a Mixxx sync preview or patch. */
 export type MixxxSyncValue =
   | { kind: "playCount"; value: number }
-  | { kind: "lastPlayed"; value: string | null };
+  | { kind: "lastPlayed"; value: string | null }
+  | { kind: "rating"; value: number }
+  | { kind: "cues"; value: string }
+  | { kind: "grid"; value: string }
+  | { kind: "gain"; value: number | null };
 
 /** One field a Mixxx sync would write, or did write. */
 export interface MixxxSyncChange {

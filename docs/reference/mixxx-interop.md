@@ -99,9 +99,20 @@ table, not measured here.** The fixture click track encoded as a case-D MP3
 and FFmpeg's gapless decode put the clicks back at frame 0 (they trim the
 encoder delay); Mixxx's `FFmpeg` decoder does not, so its timeline sits about
 25 ms into the file and its cues and grid are placed on that shifted timeline;
-rbxport's rekordbox timeline additionally plays the Info frame as silence
+rekordbox's timeline additionally plays the Info frame as silence
 (`rbl_core::mpeg::rekordbox_lead_frames`), and the difference between the two
 is one frame, 1,152 samples = 26.1 ms — the table's value.
+
+**After the decoder fix (2026-12):** rbxport's in-memory index, analysis and
+deck use true (gapless) audio, and its own `.DAT` beat grid times are on that
+true timeline. `master.db` `djmdCue` rows and rekordbox's ANLZ/XML stay on
+rekordbox's stored timeline (`true + rbl_core::mpeg::rekordbox_offset_ms`, 51
+ms for the click fixture). `Offset::millis` still maps Mixxx time to the
+stored timeline (`stored = mixxx + M`: 24.92 + 26 = 50.92 ms), which is what
+`djmdCue` needs; `rbl_export::import_grid` moves an imported grid from that
+stored timeline to true audio (`stored - R`: 51 → 0 ms), so a Mixxx grid lands
+on the click in rbxport's own deck. On writeback the same two relations run in
+reverse (`mixxx = stored - M`, and true grid `+ R - M`).
 
 `[UNKNOWN]` Whether Mixxx's `FFmpeg` path trims AAC priming the way rbxport's
 declared timeline does.
@@ -343,48 +354,92 @@ rather than to black.
 | `datetime_added` | import time | see `[UNKNOWN]` below |
 | analysis blobs, waveforms | nothing | rbxport analyses its own |
 
-## Writeback (Phase 4, stage 1: play counts and last played)
+## Writeback (Phase 4, stages 1–5)
 
 `File › Sync with Mixxx…` writes the changes rbxport made since the last
-import back to `mixxxdb.sqlite`. Stage 1 handles two fields:
+import back to `mixxxdb.sqlite`, one opt-in stage at a time:
 
-| Field | Mixxx column | rbxport value |
-| --- | --- | --- |
-| Play count | `library.timesplayed` | `djmdContent.DJPlayCount` |
-| Last played | `library.last_played_at` | newest `djmdHistory.DateCreated` (`Attribute = 0`) of a session holding the track |
+| Stage | Field | Mixxx column(s) | rbxport value |
+| --- | --- | --- | --- |
+| 1 | Play count | `library.timesplayed` | `djmdContent.DJPlayCount` |
+| 1 | Last played | `library.last_played_at` | newest `djmdHistory.DateCreated` (`Attribute = 0`) of a session holding the track |
+| 2 | Rating | `library.rating` | `djmdContent.Rating` (0–5) |
+| 3 | Cues | `cues` rows of types 1, 2 and 4 | `djmdCue` rows mapped in reverse |
+| 4 | Beat grid | `library.beats`, `beats_version`, `beats_sub_version`, `bpm`, `bpm_lock` | the track's `PQTZ` grid in its `.DAT` |
+| 5 | Gain | `library.replaygain` | `djmdMixerParam.GainHigh`/`GainLow`, the Auto Gain linear ratio |
 
+- **Preferences:** each stage has its own switch under Preferences › Advanced ›
+  Mixxx (`mixxxWritePlayCounts`, `mixxxWriteRatings`, `mixxxWriteCues`,
+  `mixxxWriteGrid`, `mixxxWriteGain`), all default off and never inherited. A
+  stage that is off is not mentioned in the preview and leaves the sidecar
+  alone; a disabled field does not consume pending rbxport changes.
 - **On import:** a freshly imported track takes Mixxx's `timesplayed` into
-  `DJPlayCount`, and `library.last_played_at` is recorded in the sidecar as
-  part of the merge base. rbxport has no column for last played itself.
+  `DJPlayCount` and its rating/cues/grid into the sidecar merge base; the
+  last played date is recorded in the sidecar (rbxport has no single column
+  for it); gain is not imported, so Mixxx's current value is the baseline.
 - **Sidecar:** `<data dir>/rbxport/mixxx/<blake3(canonical mixxxdb path)>/state.json`
   (or `$RBXPORT_STATE_DIR/mixxx/…` when that test variable is set). Per track
   it stores `mixxx_id`, `content_id`, `path`, `filesize`, `samplerate` and the
-  last agreed base (`play_count`, `last_played_at`).
+  last agreed base for every field. Version 2 added the new fields; a version
+  1 file loads with those baselines absent, and the first sync that enables a
+  stage records Mixxx's current value as its baseline without writing it.
 - **Three-way merge:** base = sidecar, mine = rbxport, target = Mixxx. A field
   only rbxport changed is a change; only Mixxx changed is left alone and
   counted; both changed to the same value advances the base; both changed
   differently is a conflict that is shown and never written.
 - **Last played is only written when rbxport knows one.** A track with no
   History row in rbxport has `None`, which never clears a date Mixxx holds.
-- **First sync without a sidecar entry** (libraries imported before stage 1)
+- **First sync without a sidecar entry** (libraries imported before writeback)
   records rbxport's current values as the baseline and writes nothing.
 - **Identity:** tracks match by `track_locations.location`. The sidecar's
   path, `filesize`, `samplerate` and rbxport `content_id` must still agree;
   `needs_verification` rows and identity changes are skipped with a line in
   the preview.
+- **Timeline for cues and grid:** `djmdCue` rows are stored on rekordbox's
+  timeline (`true + R`, where `R = rbl_core::mpeg::rekordbox_offset_ms`);
+  rbxport reads them as true audio by subtracting `R`, while Mixxx keeps the
+  encoder/decoder delay (`Mixxx = stored - M`, where `M` is the measured
+  offset table). Import writes cues as `stored = Mixxx + M`. Writeback compares
+  cues in Mixxx-timeline milliseconds (`stored - M`) and converts back to
+  Mixxx engine samples (`position / (samplerate × 2)`); a 1 ms rounding is
+  inherent in rbxport's millisecond cue rows. Colours are canonicalised
+  through rbxport's eight-colour palette and labels are trimmed, so an
+  unchanged imported cue is not reported as changed. The beat grid in
+  rbxport's `.DAT` is on the **true-audio** timeline: `rbl_export::import_grid`
+  converts an imported Mixxx grid by subtracting `R` before writing `PQTZ`,
+  and writeback places it on Mixxx's timeline by adding `R - M`. On the click
+  fixture (`R = 51`, `M = 26`, case D) Mixxx's 25 ms grid becomes true 0 ms in
+  rbxport and returns to 25 ms in Mixxx.
+- **Cue policy:** only Mixxx types 1 (HotCue), 2 (MainCue) and 4 (Loop) are
+  owned and replaced; types 3/5/6/7/8 are left untouched. A rbxport hot cue
+  kind 1–3/5–17 maps to pad `kind` (A–C = 1–3, D–P = 5–17); a memory cue kind
+  0 with no out point is a MainCue; a kind 0/4 loop is a Loop. A whole mapped
+  set is compared and replaced per track, so moving a cue does not leave a
+  stale row. Colours map through the same eight-colour table as import.
+- **Grid policy:** a constant rbxport grid becomes `BeatGrid-2.0` (one anchor
+  frame + `bpm`, `beats_sub_version = 'rounding=V4'`); a variable/*BeatMap*
+  grid becomes `BeatMap-1.0` with every beat's frame, and `bpm` is the average
+  interval tempo. `bpm_lock` is set to 1 for a written grid. A grid with no
+  usable beats clears the Mixxx grid columns.
+- **Gain policy:** rbxport's `GainHigh`/`GainLow` binary32 linear factor is
+  written to `library.replaygain`; `replaygain_peak` is not touched. This is
+  off by default and the preview shows the linear ratio / dB both sides, since
+  Mixxx may have derived its ReplayGain from tags rather than Auto Gain.
 - **Guards before writing:** Mixxx must not be running (process-name check;
   Mixxx has no lock file), the schema must still be 39 or 40, and a
   `VACUUM INTO` backup named `<db>.rbxport-backup-YYYYMMDD-HHMM.sqlite` is
   written beside the database before the first row changes. The update is one
-  transaction, and each row is re-checked against the value the preview saw.
+  transaction, and each row is field-checked against the value the preview
+  saw.
 - **Patch record:** each non-empty write records
   `<sidecar dir>/patches/<id>.json` with the old and new value of every field.
   `Revert last sync` puts those old values back, refusing the whole revert if
-  Mixxx no longer holds what the patch wrote, and backs up first.
-- **Preference:** `advanced.mixxxWritePlayCounts` (Preferences › Advanced ›
-  Mixxx), default off and never inherited.
-- **Not in stage 1:** Mixxx history lists (`Playlists.hidden = 2`) are not
-  created or merged; ratings, cues, grid and gain writeback are later stages.
+  Mixxx no longer holds what the patch wrote, and backs up first. Cue and grid
+  reverts restore the whole field value (including removing rows the patch
+  inserted and restoring the previous grid protobuf).
+- **Not in Phase 4:** Mixxx history lists (`Playlists.hidden = 2`) are not
+  created or merged; stick read-back destination routing is still open (the
+  origin record is on the stick).
 
 ## What the report prints
 

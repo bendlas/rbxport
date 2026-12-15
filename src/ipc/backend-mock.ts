@@ -3603,7 +3603,8 @@ export function createMockBackend(options: MockOptions = {}): Backend {
     }),
     importMixxx: (_path, ids) => wait({ imported: ids.length, existing: 0, skipped: [], playlists: ids.length, cues: 0, tracks: [] }),
     mixxxTracks: () => wait([]),
-    mixxxSyncPreview: (path) => wait({
+    mixxxTrackBeats: () => wait(new Uint8Array()),
+    mixxxSyncPreview: (path, _stages) => wait({
       library: path,
       schemaVersion: 39,
       mixxxRunning: false,
@@ -3613,7 +3614,7 @@ export function createMockBackend(options: MockOptions = {}): Backend {
       newBaselines: 0,
       mixxxChanges: 0,
     }),
-    mixxxSyncApply: () => wait({ patchId: null, written: 0 }),
+    mixxxSyncApply: (_path, _stages) => wait({ patchId: null, written: 0 }),
     mixxxSyncRevert: (_path, patchId) => wait({
       id: patchId,
       createdAt: "",

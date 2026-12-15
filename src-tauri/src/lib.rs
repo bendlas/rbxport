@@ -767,6 +767,7 @@ pub fn run() {
             mixxx_import::mixxx_library_at,
             mixxx_import::mixxx_tracks,
             mixxx_import::import_mixxx,
+            mixxx_import::mixxx_track_beats,
             mixxx_sync::mixxx_sync_preview,
             mixxx_sync::mixxx_sync_apply,
             mixxx_sync::mixxx_sync_revert,

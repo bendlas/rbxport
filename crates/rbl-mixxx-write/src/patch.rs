@@ -12,14 +12,53 @@ use crate::{refused, Result};
 pub enum FieldKind {
     PlayCount,
     LastPlayed,
+    Rating,
+    Cues,
+    Grid,
+    Gain,
+}
+
+/// One mapped cue, canonicalised into Mixxx's timeline and glossary.
+///
+/// Positions and lengths are milliseconds on Mixxx's timeline (the value
+/// Mixxx stores divided by its stereo engine-sample factor), rounded to the
+/// millisecond rbxport keeps. `kind` is Mixxx's `cues.type`: 1 hot cue, 2
+/// main cue, 4 loop. `colour` is 0 for none or one of rbxport's eight cue
+/// colours, which is what both sides can hold after import quantises RGB.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CueValue {
+    pub kind: i64,
+    pub position_ms: i64,
+    pub length_ms: i64,
+    pub hotcue: i64,
+    pub label: String,
+    pub colour: u8,
+}
+
+/// A beat grid on Mixxx's timeline.
+///
+/// `beats_ms` empty means a constant grid (`anchor_ms` + `bpm_x100`). A
+/// non-empty list is a variable-tempo grid, with every beat's time in
+/// milliseconds, and `bpm_x100` the average tempo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GridValue {
+    pub anchor_ms: u32,
+    pub bpm_x100: u32,
+    pub beats_ms: Vec<u32>,
 }
 
 /// A field's value, tagged with which field it belongs to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 pub enum FieldValue {
     PlayCount(i64),
     LastPlayed(Option<String>),
+    Rating(i64),
+    Cues(Vec<CueValue>),
+    Grid(Option<GridValue>),
+    Gain(Option<f64>),
 }
 
 impl FieldValue {
@@ -28,12 +67,16 @@ impl FieldValue {
         match self {
             Self::PlayCount(_) => FieldKind::PlayCount,
             Self::LastPlayed(_) => FieldKind::LastPlayed,
+            Self::Rating(_) => FieldKind::Rating,
+            Self::Cues(_) => FieldKind::Cues,
+            Self::Grid(_) => FieldKind::Grid,
+            Self::Gain(_) => FieldKind::Gain,
         }
     }
 }
 
 /// One field a sync would write, or did write.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Change {
     pub mixxx_id: i64,
     pub content_id: String,
@@ -50,7 +93,7 @@ impl Change {
 }
 
 /// One field both sides changed differently: reported, never auto-resolved.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Conflict {
     pub mixxx_id: i64,
     pub content_id: String,
@@ -61,7 +104,7 @@ pub struct Conflict {
 }
 
 /// One applied writeback: every field it changed, with the old and new values.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Patch {
     pub id: String,
     pub created_at: String,

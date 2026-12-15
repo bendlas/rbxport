@@ -20,7 +20,7 @@ mod key;
 mod library;
 mod offset;
 
-pub use beats::{BeatGrid, BeatMap};
+pub use beats::{decode as decode_grid, encode_beat_grid, encode_beat_map, time_of, BeatGrid, BeatMap, Grid};
 pub use cue::{engine_samples_to_ms, ms_to_engine_samples, Cue, CueType};
 pub use key::{from_chromatic, scale_name, to_chromatic};
 pub use library::{Library, MixxxError, PlaylistRow, Settings, TrackRow, SCHEMA_VERSIONS};
@@ -246,12 +246,13 @@ fn shift(time_ms: u32, offset_ms: i64) -> u32 {
 fn imported_cue(cue: &Cue, offset_ms: i64) -> Option<ImportedCue> {
     let position_ms = shift(cue.position_ms, offset_ms);
     let end_ms = cue.length_ms.filter(|end| *end > 0).map(|end| shift(cue.position_ms + end, offset_ms));
+    let colour = cue_colour_id(cue);
     match cue.kind {
         CueType::HotCue => {
             let mut hot = ImportedCue::from_hot_slot(usize::try_from(cue.hotcue).ok()?)?;
             hot.position_ms = position_ms;
             hot.end_ms = end_ms;
-            hot.colour = cue.colour.and_then(hot_cue_colour);
+            hot.colour = colour;
             hot.comment.clone_from(&cue.label);
             Some(hot)
         }
@@ -260,6 +261,7 @@ fn imported_cue(cue: &Cue, offset_ms: i64) -> Option<ImportedCue> {
         CueType::Loop => {
             let mut memory = ImportedCue::point(0, position_ms);
             memory.end_ms = end_ms;
+            memory.colour = colour.map(|id| id.saturating_sub(1));
             memory.comment.clone_from(&cue.label);
             Some(memory)
         }
@@ -268,6 +270,7 @@ fn imported_cue(cue: &Cue, offset_ms: i64) -> Option<ImportedCue> {
         // marked up. Its label, when Mixxx has one, is worth keeping.
         CueType::MainCue => {
             let mut memory = ImportedCue::point(0, position_ms);
+            memory.colour = colour.map(|id| id.saturating_sub(1));
             memory.comment.clear();
             memory.comment.push_str(cue.label.trim());
             Some(memory)
@@ -282,13 +285,13 @@ fn imported_cue(cue: &Cue, offset_ms: i64) -> Option<ImportedCue> {
     }
 }
 
-/// Rekordbox's hot cue colour index nearest a Mixxx RGB int.
+/// Rekordbox's cue colour index 1..=8 nearest a Mixxx RGB int.
 ///
 /// Mixxx's default hot cue colour is ordinal 0, which is "no colour chosen":
 /// the cue keeps rekordbox's own default for its pad rather than becoming
 /// black, so 0 maps to no colour here.
-fn hot_cue_colour(rgb: u32) -> Option<u8> {
-    let id = rbl_db::importer::colour_id_of_rgb(rgb);
+fn cue_colour_id(cue: &Cue) -> Option<u8> {
+    let id = rbl_db::importer::colour_id_of_rgb(cue.colour?);
     (id > 0).then_some(id)
 }
 

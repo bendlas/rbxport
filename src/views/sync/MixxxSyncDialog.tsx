@@ -6,12 +6,25 @@ import dialogStyles from "@/components/ConfirmDialog.module.css";
 import styles from "./MixxxSyncDialog.module.css";
 
 function fieldName(value: MixxxSyncValue): string {
-  return value.kind === "playCount" ? "Play count" : "Last played";
+  switch (value.kind) {
+    case "playCount": return "Play count";
+    case "lastPlayed": return "Last played";
+    case "rating": return "Rating";
+    case "cues": return "Cues";
+    case "grid": return "Grid";
+    case "gain": return "Gain";
+  }
 }
 
 function formatValue(value: MixxxSyncValue): string {
-  if (value.kind === "playCount") return String(value.value);
-  return value.value ?? "Never";
+  switch (value.kind) {
+    case "playCount":
+    case "rating": return String(value.value);
+    case "lastPlayed": return value.value ?? "Never";
+    case "cues":
+    case "grid": return value.value;
+    case "gain": return value.value === null ? "None" : `${(20 * Math.log10(value.value)).toFixed(1)} dB`;
+  }
 }
 
 function changeLine(change: MixxxSyncChange): string {
