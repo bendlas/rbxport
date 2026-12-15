@@ -6930,6 +6930,52 @@ mod tests {
         assert_eq!(after.tracks.len(), 0);
     }
 
+    /// The same Mixxx list sent twice writes one audio file, not two: the
+    /// second send recognises the track it put there the first time.
+    #[test]
+    fn sending_the_same_mixxx_list_twice_writes_one_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _location, stick_dir) = export_rig(dir.path(), |_| {});
+        let stick = stick_dir.path();
+        let mixxx = rbl_mixxx_fixture::Fixture::new();
+        let track = mixxx.add_track("Sent", "A");
+        let list = mixxx.add_playlist("Warm Up", 0, 0, &[track]);
+        let library = state.library().unwrap();
+        let selection = |state: &crate::state::AppState| {
+            super::mixxx_selection(state, &library, stick, &captured(stick), &mixxx.db, &format!("mixxx:p:{list}"), &mut |_, _, _| {}).unwrap()
+        };
+        super::write_export(stick, &selection(&state), None, None, None, false, false, &mut |_| {}, &|| false).unwrap();
+        let second = super::write_export(stick, &selection(&state), None, None, None, false, false, &mut |_| {}, &|| false).unwrap();
+        assert_eq!(second.tracks_added, 0, "the track was already there");
+        assert_eq!(second.reused, 1);
+        let record = rbl_export::Manifest::load(stick).expect("the stick's record");
+        assert_eq!(record.tracks.len(), 1);
+        let audio: Vec<String> = record.tracks.iter().map(|t| t.audio.clone()).collect();
+        assert_eq!(audio.len(), 1);
+        assert!(stick.join(audio[0].trim_start_matches('/')).is_file());
+    }
+
+    /// A Mixxx row whose file is not on this machine is left out and named,
+    /// and the rest of the list still goes.
+    #[test]
+    fn a_mixxx_track_that_is_not_here_is_named_and_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _location, stick_dir) = export_rig(dir.path(), |_| {});
+        let stick = stick_dir.path();
+        let mixxx = rbl_mixxx_fixture::Fixture::new();
+        let here = mixxx.add_track("Here", "A");
+        let gone = mixxx.add_track("Gone", "B");
+        // The file is still on the row; only the audio is gone, as a library
+        // copied from another machine's has it.
+        std::fs::remove_file(mixxx.dir.path().join("Gone.wav")).unwrap();
+        let list = mixxx.add_playlist("Set", 0, 0, &[here, gone]);
+        let library = state.library().unwrap();
+        let selection = super::mixxx_selection(&state, &library, stick, &captured(stick), &mixxx.db, &format!("mixxx:p:{list}"), &mut |_, _, _| {}).unwrap();
+        let report = super::write_export(stick, &selection, None, None, None, false, false, &mut |_| {}, &|| false).unwrap();
+        assert_eq!(report.tracks_added, 1, "the track that is here goes on the stick");
+        assert_eq!(report.skipped.len() + report.failed.len(), 1, "and the one that is not is named once");
+    }
+
     /// The same stick with the record's origin taken away is cleaned up as
     /// any stick is: the guard is the record, not the file's kind.
     #[test]

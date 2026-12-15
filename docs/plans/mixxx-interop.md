@@ -619,8 +619,13 @@ sat on its first event for minutes. `ProgressEmitter` (in `commands.rs`) is
 shared by both halves now, so those per-track "preparing" events reach the
 status bar's progress bar, sequenced after nothing and before the copying.
 
-**Still open**: matching a foreign file on the source path when a second send
-writes the same list, and the read-back destination itself (Phase 4).
+A second send of the same list reuses what the first one put there: the
+manifest key for a track with no library id is its source path, and the export
+matches on it, so the stick keeps one copy (tested). A row whose file is not on
+this machine is named in the report and left out, and the rest of the list
+still goes — which is what a library copied from another machine needs.
+
+**Still open**: the read-back destination itself (Phase 4).
 
 ### 6b groundwork: what the writer already does, and what it does not
 

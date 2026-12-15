@@ -446,6 +446,10 @@ player's stick holding the list as it stands, and **nothing in `master.db`**:
   record says whose they are — and a playlist the sync carries keeps the origin.
 - progress is reported **per track while it is prepared**, so a long list moves
   the status bar's bar from the first track rather than at the first copy.
+- a track whose **file is not on this machine** is named in the report and left
+  out; the rest of the list still goes. A second send of the same list reuses
+  the copy the first one made, because a track with no library id is keyed by
+  its source path.
 
 `export_mixxx_list(path, list, destination, defaults, compatibility, rxdjR1)`
 is the command; `list` is the same tree id the pane holds (`mixxx:p:<id>`,
