@@ -1,9 +1,18 @@
 //! The decoder offset between Mixxx's timeline and rekordbox's.
 //!
-//! Mixxx positions a cue on the audio its own decoder produces; rbxport
-//! writes times rekordbox reads on its own decoder's timeline. The two differ
-//! by however much a format's encoder delay is arranged, and rekordbox's own
-//! mapping for MP3 depends on case the file's header falls into.
+//! Mixxx positions a cue on the audio its own decoder produces; rbxport's
+//! stored cue rows and rekordbox-written ANLZ are on rekordbox's decoder
+//! timeline. The two differ by however much a format's encoder delay is
+//! arranged, and rekordbox's own mapping for MP3 depends on case the file's
+//! header falls into.
+//!
+//! Since the decoder fix rbxport's in-memory index, analysis and playback use
+//! true (gapless) audio: the stored cue timeline is true + `R`
+//! (`rbl_core::mpeg::rekordbox_offset_ms`), and rbxport's `.DAT` grids are
+//! true audio. `Offset::millis` here is still the table's Mixxx-to-rekordbox
+//! conversion `M`, so `stored = mixxx + M`; the true-audio conversion is
+//! `true = mixxx + M - R` and is applied separately when an imported grid is
+//! written to rbxport's own `.DAT`.
 //!
 //! The values are the ones Mixxx itself applies when it reads rekordbox's
 //! ANLZ off a USB drive (`src/library/rekordbox/rekordboxfeature.cpp`, [OBS]
@@ -90,8 +99,19 @@ impl Offset {
     /// with [`Reason::Unknown`] rather than guessed at.
     #[must_use]
     pub fn for_track(track: &TrackRow) -> Self {
-        let case = if extension_is(&track.location, "mp3") { mp3_case(&track.location) } else { None };
-        Self::for_track_with_case(track, case, Decoder::of_this_platform())
+        Self::for_path(&track.location)
+    }
+
+    /// The offset for a track at `location`, reading its MP3 header when it
+    /// is one. For callers that have a path rather than a full `TrackRow`.
+    #[must_use]
+    pub fn for_path(location: &str) -> Self {
+        let case = if extension_is(location, "mp3") { mp3_case(location) } else { None };
+        Self::for_track_with_case(
+            &TrackRow { location: location.to_owned(), ..TrackRow::default() },
+            case,
+            Decoder::of_this_platform(),
+        )
     }
 
     /// As [`Self::for_track`], with the MP3 timing case supplied.

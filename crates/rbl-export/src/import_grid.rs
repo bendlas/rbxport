@@ -35,7 +35,12 @@ pub enum ImportGridError {
 ///
 /// `share_root` is the library's, which the analysis path is relative to.
 pub fn import_grid(writer: &mut Writer, share_root: &Path, content: &str, grid: &ImportedGrid) -> Result<(), ImportGridError> {
-    let beats = beats_of(grid)?;
+    // The importer's grid is on rekordbox's timeline (what a USB stick's
+    // ANLZ needs); rbxport's own `.DAT` and deck play true audio. Subtract
+    // the track's rekordbox/true offset, which is zero for everything but
+    // MP3 with an untrimmed delay/frame map.
+    let grid = on_true_timeline(grid, writer.cue_offset_ms(content));
+    let beats = beats_of(&grid)?;
     let relative = writer.analysis_data_path_for(content)?;
     let dat = rbl_anlz::resolve(share_root, &relative).map_err(|error| ImportGridError::Refused(error.to_string()))?;
     let parent = dat.parent().filter(|parent| !parent.as_os_str().is_empty()).ok_or_else(|| {
@@ -72,6 +77,20 @@ pub fn import_grid(writer: &mut Writer, share_root: &Path, content: &str, grid: 
         &AnalysisWrite { bpm_x100: grid.bpm_x100, key: None, analysis_path: &relative, length_sec: None },
     )?;
     Ok(())
+}
+
+/// The same grid with rekordbox-timeline times moved to rbxport's true-audio
+/// timeline.
+fn on_true_timeline(grid: &ImportedGrid, offset_ms: i64) -> ImportedGrid {
+    ImportedGrid {
+        anchor_ms: rbl_core::mpeg::stored_ms_to_true(grid.anchor_ms, offset_ms),
+        bpm_x100: grid.bpm_x100,
+        beats: grid
+            .beats
+            .iter()
+            .map(|time_ms| rbl_core::mpeg::stored_ms_to_true(*time_ms, offset_ms))
+            .collect(),
+    }
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), ImportGridError> {
@@ -137,6 +156,19 @@ mod tests {
         let beats = beats_of(&grid).unwrap();
         assert_eq!(beats.iter().map(|beat| beat.time_ms).collect::<Vec<_>>(), [0, 500, 1000, 1500, 2000]);
         assert_eq!(beats.iter().map(|beat| beat.beat_number).collect::<Vec<_>>(), [1, 2, 3, 4, 1]);
+    }
+
+    #[test]
+    fn an_imported_grid_moves_to_true_audio_for_its_mp3_offset() {
+        let grid = ImportedGrid { anchor_ms: 51, bpm_x100: 12_000, beats: vec![51, 551, 1_051] };
+        let shifted = on_true_timeline(&grid, 51);
+        assert_eq!(shifted.anchor_ms, 0);
+        assert_eq!(shifted.beats, vec![0, 500, 1_000]);
+        // Before true zero clamps to zero rather than wrapping.
+        let early = on_true_timeline(&ImportedGrid::constant(20, 12_000), 51);
+        assert_eq!(early.anchor_ms, 0);
+        // WAV and other formats have no offset to subtract.
+        assert_eq!(on_true_timeline(&grid, 0), grid);
     }
 
     #[test]

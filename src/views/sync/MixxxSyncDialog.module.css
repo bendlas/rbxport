@@ -1,0 +1,21 @@
+.summary {
+  margin: -4px 0 12px;
+  line-height: 1.4;
+}
+.list {
+  max-height: 180px;
+  margin: 0 0 14px;
+  padding-left: 18px;
+  overflow-y: auto;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.heading {
+  margin: 12px 0 4px;
+  font-weight: 700;
+}
+.note {
+  margin: 0 0 12px;
+  line-height: 1.4;
+}

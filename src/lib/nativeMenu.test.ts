@@ -18,5 +18,6 @@ it("sends every native menu label through the active translator", () => {
   expect(labels["Analysis Lock On"]).toBe("translated:Analysis Lock On");
   expect(labels["Export a playlist to a file for music apps (*.m3u8)"])
     .toBe("translated:Export a playlist to a file for music apps (*.m3u8)");
-  expect(Object.keys(labels)).toHaveLength(62);
+  expect(labels["Sync with Mixxx…"]).toBe("translated:Sync with Mixxx…");
+  expect(Object.keys(labels)).toHaveLength(63);
 });

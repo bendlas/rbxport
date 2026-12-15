@@ -1,10 +1,13 @@
 # Mixxx interop
 
-Plan prepared December 12, 2026. Phases 0–2 and the import half of Phase 3's
-follow-up are **implemented**; Phase 4 (writeback) is not started. The
-`FFmpeg`/case-D MP3 offset is measured (26 ms, 2026-10); the other offset
-measurements Phase 0 asked for are still outstanding. What was measured
-lives in [the reference page](../reference/mixxx-interop.md), not here.
+Plan prepared December 12, 2026. Phases 0–2, Phase 3's keep-grid half, Phase
+4 stages 1–5 (play counts/last played, ratings, cues, grid, gain) and Phase 6a
+(including the deck's Mixxx grid) are **implemented**. The `FFmpeg`/case-D MP3
+offset is measured (26 ms, 2026-10) and the grid import conversion was
+rechecked against the true-audio timeline after the decoder merge; the other
+offset measurements Phase 0 asked for and Phase 6b read-back routing are still
+outstanding. What was measured lives in
+[the reference page](../reference/mixxx-interop.md), not here.
 Evidence markers follow the usual convention: `[OBS]` observed in source,
 `[ASSUME]`, `[UNKNOWN]`.
 
@@ -367,28 +370,28 @@ Shipped and in use:
 | keep-the-grid import | `AnalysisSettings.keep_grid`, Preferences › Analysis |
 | send a Mixxx list to a stick without importing it (grid, cues, waveform; origin recorded on the stick) | MixxxPane "Send to device…", `mixxx_selection`, `Manifest.mixxx` |
 
+Shipped since: Phase 4 stages 2–5 (ratings, cues, grid, gain), each behind
+its own off-by-default preference and with the same sidecar/preview/backup/
+patch-record/revert machinery; and the Mixxx grid is fetched and drawn for a
+Mixxx row on the deck (`mixxx_track_beats`, using the true-audio timeline).
+
 Still open, in the order the plan recommends — but the DJ's answer decides:
 
-1. **Phase 4 — writeback** (play counts → ratings → cues → grid → gain). This
-   is the DJ's original "later" want: adjustments made in rbxport going back to
-   Mixxx. Needs the sidecar identity/merge-base (design §7), a three-way merge
-   per field, a conflict view, the Mixxx-closed guard and a backup. Also the
-   only thing that would make a two-way bind meaningful. Play counts, ratings
-   and history do not depend on the MP3 timeline work; cues and grid do.
-2. **Read-back routing.** A stick written from a Mixxx list should read its
-   history/cues back into Mixxx; the origin record is already on the stick.
-   Shares Phase 4's writeback plumbing.
-3. **Phase 0 — offsets.** `FFmpeg`/case D is measured (26 ms) and applied;
+1. **Read-back routing.** A stick written from a Mixxx list should read its
+   history/cues back into Mixxx rather than the library; the origin record is
+   already on the stick (`Manifest.mixxx`, `mixxx_list`), but the destination
+   choice/UI and the Mixxx-side cue/history writer are still to build.
+2. **Phase 0 — offsets.** `FFmpeg`/case D is measured (26 ms) and applied;
    the rest still ships at zero, tagged `[UNKNOWN]`. Measuring the remaining
    cells needs a person at a scratch Mixxx profile (~15 min, recipe in
    `docs/reference/mixxx-interop.md`); headless Mixxx will not scan or analyse.
-4. **Phase 5 — verify an export in Mixxx 2.5.6** (`/nix/store/0gf0wgwkfhr70z6slgazs6hl38kl8b44-mixxx-2.5.6/bin/mixxx`):
+3. **Phase 5 — verify an export in Mixxx 2.5.6** (`/nix/store/0gf0wgwkfhr70z6slgazs6hl38kl8b44-mixxx-2.5.6/bin/mixxx`):
    export a set to a stick, open it, check playlists, grids, cues, keys. Cheap,
    mechanical, and the cheapest live probe of the offset question.
-5. **6a leftovers**: the pane orders by any column and virtualizes its rows
-   (done), the Sync Manager's Mixxx column is retired (done). Left: no
-   waveform/grid for a Mixxx row on the deck, and the pane's rows do not appear
-   in the Info panel by design.
+4. **6a leftovers**: the pane orders by any column and virtualizes its rows
+   (done), the Sync Manager's Mixxx column is retired (done), the deck draws
+   Mixxx's grid for a Mixxx row (done). Left: the pane's rows do not appear in
+   the Info panel by design, and Mixxx-track cues are not drawn on the deck.
 
 ## Phases
 

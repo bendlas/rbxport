@@ -73,6 +73,13 @@ describe("menu", () => {
     expect(menuCommand("updates")?.writes).toBe(false);
   });
 
+  it("offers the Mixxx writeback without blessing an edit to this library", () => {
+    // Writing Mixxx only reads this library, and Mixxx's own closed-Mixxx
+    // guard and backup protect the file it does write.
+    expect(menuCommand("sync-mixxx")).toEqual({ action: "sync-mixxx", writes: false });
+    expect(resolveMenu("sync-mixxx", true, true)).toEqual({ action: "sync-mixxx" });
+  });
+
   it("opens the Missing File Manager on a read-only library", () => {
     // Its list only reads; Auto Relocate, Relocate and Delete are greyed.
     expect(resolveMenu("missing", true)).toEqual({ action: "missing" });

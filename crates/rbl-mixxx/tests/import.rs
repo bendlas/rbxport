@@ -50,7 +50,11 @@ fn a_mixxx_playlist_lands_with_its_grid_cues_and_tags() {
     let first = mixxx.add_track("First", "Artist One");
     let second = mixxx.add_track("Second", "Artist Two");
     mixxx.conn()
-        .execute("UPDATE library SET rating = 5, key = 'Am', key_id = 22, color = 16711680 WHERE id = ?1", [first])
+        .execute(
+            "UPDATE library SET rating = 5, key = 'Am', key_id = 22, color = 16711680,
+                    timesplayed = 7, last_played_at = '2024-06-01 12:00:00' WHERE id = ?1",
+            [first],
+        )
         .unwrap();
     mixxx.add_hot_cue(first, 0, 1000, "drop", 0xFF4880);
     mixxx.add_hot_cue(first, 1, 65_000, "", 0x3CFF40);
@@ -67,6 +71,10 @@ fn a_mixxx_playlist_lands_with_its_grid_cues_and_tags() {
     assert_eq!(report.cues, 3);
     assert_eq!(report.playlists, 2, "the Mixxx folder and the Set playlist");
     assert_eq!(report.skipped, [] as [String; 0]);
+    // Every source row names the library row it landed on, and says it is new.
+    let first_ref = report.tracks_by_source.get(&first.to_string()).unwrap();
+    assert!(first_ref.imported);
+    assert!(report.tracks_by_source.get(&second.to_string()).unwrap().imported);
     drop(writer);
 
     let db = rbl_db::Library::open(location.clone(), rbl_db::OpenMode::ReadOnly).unwrap();
@@ -74,17 +82,18 @@ fn a_mixxx_playlist_lands_with_its_grid_cues_and_tags() {
         .connection()
         .query_row("SELECT ID FROM djmdContent WHERE Title = 'First'", [], |row| row.get(0))
         .unwrap();
-    let (bpm, rating, key, colour): (i64, i64, Option<String>, Option<String>) = db
+    let (bpm, rating, key, colour, play_count): (i64, i64, Option<String>, Option<String>, i64) = db
         .connection()
         .query_row(
-            "SELECT BPM, Rating, (SELECT ScaleName FROM djmdKey WHERE djmdKey.ID = djmdContent.KeyID), ColorID
+            "SELECT BPM, Rating, (SELECT ScaleName FROM djmdKey WHERE djmdKey.ID = djmdContent.KeyID), ColorID, DJPlayCount
              FROM djmdContent WHERE ID = ?1",
             [&content],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
         )
         .unwrap();
     assert_eq!(bpm, 12_800);
     assert_eq!(rating, 5);
+    assert_eq!(play_count, 7, "Mixxx's timesplayed lands in DJPlayCount");
     assert_eq!(key.as_deref(), Some("Am"));
     assert_eq!(colour.as_deref(), Some("2"), "0xFF0000 is rekordbox's Red, ColorID 2");
 

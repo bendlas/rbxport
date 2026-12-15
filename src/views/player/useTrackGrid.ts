@@ -41,6 +41,13 @@ export function useTrackGrid(track: RowDto | null): TrackGrid {
   const [readSource, setReadSource] = useState<string | null>(null);
 
   useEffect(() => {
+    if (track?.mixxxBeats && track.mixxxBeats.length > 0) {
+      setGrid(parseBeatGrid(track.mixxxBeats));
+      setState(null);
+      setGridTrackId(track.id);
+      setReadSource(sourceKey);
+      return;
+    }
     if (!track || (!track.analysed && (track.deviceSource || !isCollectionTrack(track.id)))) {
       setGrid(NO_BEATS);
       setState(null);

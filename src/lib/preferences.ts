@@ -382,6 +382,23 @@ export interface AdvancedPreferences {
    */
   mixxxIntegration: boolean;
   /**
+   * Write play counts and last-played dates back to Mixxx.
+   *
+   * Stage 1 of File › Sync with Mixxx…: only the fields rbxport changed since
+   * the last import are written back (play counts and last played), while
+   * Mixxx is closed and after a timestamped backup. RBXport's own, off by
+   * default and never inherited from an older preference store.
+   */
+  mixxxWritePlayCounts: boolean;
+  /** Write ratings back to Mixxx (stage 2). Off unless stored true. */
+  mixxxWriteRatings: boolean;
+  /** Write cues and loops back to Mixxx (stage 3). Off unless stored true. */
+  mixxxWriteCues: boolean;
+  /** Write the beat grid back to Mixxx (stage 4). Off unless stored true. */
+  mixxxWriteGrid: boolean;
+  /** Write Auto Gain back as Mixxx ReplayGain (stage 5). Off unless stored true. */
+  mixxxWriteGain: boolean;
+  /**
    * The Mixxx libraries the rail's Mixxx section shows, in rail order. An
    * entry is a `mixxxdb.sqlite` path, or {@link MIXXX_DEFAULT_LIBRARY} for
    * wherever Mixxx keeps its own — found rather than fixed, because it is a
@@ -559,6 +576,11 @@ export const DEFAULT_PREFERENCES: Preferences = {
     myTagComments: false,
     protectLibrary: true,
     mixxxIntegration: false,
+    mixxxWritePlayCounts: false,
+    mixxxWriteRatings: false,
+    mixxxWriteCues: false,
+    mixxxWriteGrid: false,
+    mixxxWriteGain: false,
     mixxxLibraries: [],
     writeMetadataTags: false,
     doubleClickToEdit: false,
@@ -815,6 +837,11 @@ export function sanitisePreferences(value: unknown): Preferences {
       writeMetadataTags: bool(advanced.writeMetadataTags, false),
       // Likewise: a preference stored before Mixxx import existed is off.
       mixxxIntegration: bool(advanced.mixxxIntegration, false),
+      mixxxWritePlayCounts: bool(advanced.mixxxWritePlayCounts, false),
+      mixxxWriteRatings: bool(advanced.mixxxWriteRatings, false),
+      mixxxWriteCues: bool(advanced.mixxxWriteCues, false),
+      mixxxWriteGrid: bool(advanced.mixxxWriteGrid, false),
+      mixxxWriteGain: bool(advanced.mixxxWriteGain, false),
       mixxxLibraries: mixxxLibraryEntries(advanced.mixxxLibraries),
       doubleClickToEdit: bool(advanced.doubleClickToEdit, d.advanced.doubleClickToEdit),
       myTagComments: bool(advanced.myTagComments, d.advanced.myTagComments),
