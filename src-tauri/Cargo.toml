@@ -83,6 +83,9 @@ fs2 = "0.4"
 tauri = { version = "2", features = ["test"] }
 # The database server's side of a link test: what a player is answered.
 rbl-dbserver = { path = "../crates/rbl-dbserver" }
+# A Mixxx library built from scratch, for what an export of one is tested
+# against: the fixture is a real SQLite file with Mixxx's own tables.
+rbl-mixxx-fixture = { path = "../crates/rbl-mixxx-fixture" }
 # Tags written into fixture audio files, for Reload Tag (#503).
 lofty = { version = "0.22", default-features = false }
 

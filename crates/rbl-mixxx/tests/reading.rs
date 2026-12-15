@@ -2,9 +2,7 @@
 //! the import's own terms. Nothing here writes to a library.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreadable_literal)]
 
-mod fixture;
-
-use fixture::Fixture;
+use rbl_mixxx_fixture::{self as fixture, Fixture};
 use rbl_mixxx::{Library, MixxxError, SCHEMA_VERSIONS};
 
 #[test]

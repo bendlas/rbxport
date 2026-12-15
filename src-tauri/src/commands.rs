@@ -1867,14 +1867,13 @@ pub async fn export_mixxx_list<R: tauri::Runtime>(
     xdj_r1_support: Option<bool>,
 ) -> AppResult<ExportReportDto> {
     let library = state.library()?;
-    let share = state.share_root();
     let state = Arc::clone(&state);
     let progress_app = app.clone();
     let report = blocking("export_mixxx_list", move || {
         let stick = std::path::Path::new(&destination);
         let mut reservation = reserve_export(&progress_app, stick, None)?;
         reservation.xdj_r1_support = xdj_r1_support.unwrap_or(false);
-        let selection = mixxx_selection(&state, &library, &share, stick, reservation.volume()?, std::path::Path::new(&path), &list)?;
+        let selection = mixxx_selection(&state, &library, stick, reservation.volume()?, std::path::Path::new(&path), &list)?;
         write_export_registered(&progress_app, stick, &selection, defaults.as_ref(), compatibility_format, &reservation)
     })
     .await?;
@@ -1945,7 +1944,6 @@ fn track_export_selection(
 pub(crate) fn mixxx_selection(
     state: &AppState,
     library: &rbl_index::Library,
-    share: &std::path::Path,
     stick: &std::path::Path,
     volume: &rbl_core::durable::VolumeIdentity,
     mixxx_path: &std::path::Path,
@@ -2018,7 +2016,6 @@ pub(crate) fn mixxx_selection(
             })
             .collect()
     };
-    let _ = share;
     Ok(ExportSelection {
         tracks,
         playlists,
@@ -6786,6 +6783,40 @@ mod tests {
         assert!(!hot.payload.is_empty(), "Mixxx's hot cue is in the file");
         assert!(source.analysis.iter().any(|(extension, _)| extension == "EXT"));
         assert!(source.analysis.iter().any(|(extension, _)| extension == "2EX"));
+    }
+
+    /// A Mixxx list becomes a selection of files this library does not hold:
+    /// the list keeps Mixxx's order, and no track has a library id.
+    #[test]
+    fn a_mixxx_list_becomes_a_selection_of_files_the_library_does_not_hold() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _location, stick_dir) = export_rig(dir.path(), |_| {});
+        let stick = stick_dir.path();
+        let mixxx = rbl_mixxx_fixture::Fixture::new();
+        let first = mixxx.add_track("First", "A");
+        let second = mixxx.add_track("Second", "B");
+        mixxx.set_beat_grid(first, 500, 128.0);
+        mixxx.add_hot_cue(first, 0, 1_000, "intro", 0);
+        // Deliberately not the order they were added in.
+        let list = mixxx.add_playlist("Warm Up", 0, 0, &[second, first]);
+
+        let library = state.library().unwrap();
+        let selection = super::mixxx_selection(&state, &library, stick, &captured(stick), &mixxx.db, &format!("mixxx:p:{list}")).unwrap();
+
+        assert_eq!(selection.tracks.len(), 2);
+        assert!(selection.tracks.iter().all(|track| track.id == 0), "nothing here is in the library");
+        assert_eq!(selection.tracks[0].title, "Second", "Mixxx's own order");
+        assert_eq!(selection.tracks[1].title, "First");
+        assert_eq!(selection.playlists.len(), 1);
+        let playlist = &selection.playlists[0];
+        assert_eq!(playlist.name, "Warm Up");
+        assert_eq!(playlist.id, 0, "no library playlist is this one");
+        assert_eq!(playlist.track_indices, vec![0, 1]);
+        assert!(selection.keep_unlisted, "the stick's files are not the library's");
+        // The grid and the cue went with the track that has them.
+        assert_eq!(selection.tracks[1].bpm_x100, 12_800);
+        assert_eq!(selection.tracks[1].cues.as_ref().map(Vec::len), Some(1));
+        assert!(selection.tracks[1].analysis.iter().any(|(extension, _)| extension == "DAT"));
     }
 
     /// The same track asked for twice is put on the stick once.

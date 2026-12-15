@@ -22,6 +22,8 @@ tracing = { workspace = true }
 dirs = "5"
 
 [dev-dependencies]
+# A Mixxx library built from scratch: the reading tests are written against one.
+rbl-mixxx-fixture = { path = "../rbl-mixxx-fixture" }
 tempfile = "3"
 # The import test writes into a real rbxport library.
 rbl-anlz = { path = "../rbl-anlz" }
