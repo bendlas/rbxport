@@ -21,6 +21,7 @@ mod analysis_extensions;
 mod analysis_pipeline;
 pub mod commands;
 mod mixxx_import;
+mod mixxx_sync;
 mod usb_import;
 pub mod cues;
 pub mod details;
@@ -766,6 +767,10 @@ pub fn run() {
             mixxx_import::mixxx_library_at,
             mixxx_import::mixxx_tracks,
             mixxx_import::import_mixxx,
+            mixxx_sync::mixxx_sync_preview,
+            mixxx_sync::mixxx_sync_apply,
+            mixxx_sync::mixxx_sync_revert,
+            mixxx_sync::mixxx_sync_patches,
             commands::export_mixxx_list,
             commands::list_backups,
             commands::backup_directory,

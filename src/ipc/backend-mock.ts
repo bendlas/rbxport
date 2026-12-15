@@ -3603,6 +3603,25 @@ export function createMockBackend(options: MockOptions = {}): Backend {
     }),
     importMixxx: (_path, ids) => wait({ imported: ids.length, existing: 0, skipped: [], playlists: ids.length, cues: 0, tracks: [] }),
     mixxxTracks: () => wait([]),
+    mixxxSyncPreview: (path) => wait({
+      library: path,
+      schemaVersion: 39,
+      mixxxRunning: false,
+      changes: [],
+      conflicts: [],
+      skipped: [],
+      newBaselines: 0,
+      mixxxChanges: 0,
+    }),
+    mixxxSyncApply: () => wait({ patchId: null, written: 0 }),
+    mixxxSyncRevert: (_path, patchId) => wait({
+      id: patchId,
+      createdAt: "",
+      library: "",
+      reverted: true,
+      changes: [],
+    }),
+    mixxxSyncPatches: () => wait([]),
     itunesDefaultLibrary: () => wait({
       path: "/Users/dj/Music/Music/Library.xml",
       tree: [

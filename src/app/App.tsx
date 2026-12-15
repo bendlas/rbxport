@@ -33,7 +33,8 @@ import type { TrackSearchField } from "@/lib/search";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { droppedFilePaths, getBackend, rememberDroppedFileLocations, subscribeNativeFileDrops } from "@/ipc/client";
 import type {
-  Backend, DeckId, DeckTick, Device, ImportReport, LibraryProblem, LibrarySummary, MixxxLibrary, MixxxTrack, RowDto,
+  Backend, DeckId, DeckTick, Device, ImportReport, LibraryProblem, LibrarySummary, MixxxLibrary, MixxxSyncPatch,
+  MixxxSyncPreview, MixxxTrack, RowDto,
   SortColumn, TrackField, TreeNode, ViewSpec,
 } from "@/ipc/types";
 import { TREE_ROOT } from "@/ipc/types";
@@ -42,6 +43,7 @@ import { watchDetailWaveforms } from "@/lib/detailWaveformCache";
 import { clearWaveformPreviewCache } from "@/views/browser/WaveformPreview";
 import { TreeView } from "@/views/tree/TreeView";
 import { MixxxPane } from "@/views/mixxx/MixxxPane";
+import { MixxxSyncDialog } from "@/views/sync/MixxxSyncDialog";
 
 import { ConnectedTopBar } from "@/views/topbar/TopBar";
 import { StatusBar } from "@/views/statusbar/StatusBar";
@@ -614,6 +616,8 @@ function AppBody() {
   // The Log window, the same way again: clicking the status bar's message
   // opens it, or brings the open one to the front.
   const [logOpen, setLogOpen] = useState(false);
+  const [mixxxSync, setMixxxSync] = useState<{ path: string; preview: MixxxSyncPreview; patches: MixxxSyncPatch[] } | null>(null);
+  const [mixxxSyncBusy, setMixxxSyncBusy] = useState(false);
   const openLogWindow = useCallback(() => {
     void getBackend().then(backend => backend.openLogWindow()).then(opened => { if (!opened) setLogOpen(true); })
       .catch(() => setLogOpen(true));
@@ -2827,6 +2831,79 @@ function AppBody() {
   }, [advancedPrefs.mixxxLibraries, storeMixxxEntry, loadMixxxLibrary, report, refuse]);
 
   /**
+   * File › Sync with Mixxx…: preview the play-count and last-played changes
+   * rbxport made since the last sync, and apply them once Mixxx is closed.
+   */
+  const syncMixxxFromMenu = useCallback(async () => {
+    if (!advancedPrefs.mixxxIntegration) {
+      refuse("Syncing with Mixxx is off. Turn on Preferences › Advanced › Mixxx › Import from a Mixxx library.");
+      return;
+    }
+    if (!advancedPrefs.mixxxWritePlayCounts) {
+      refuse("Writing back to Mixxx is off. Turn on Preferences › Advanced › Mixxx › Write play counts and last played back to Mixxx.");
+      return;
+    }
+    report("Reading the Mixxx library…");
+    try {
+      const backend = await getBackend();
+      let path = mixxxLibraries.find((one) => one.library != null)?.library?.path ?? null;
+      if (path === null) path = await backend.mixxxDefaultLibrary(advancedPrefs.mixxxLibraries);
+      if (path === null) {
+        const picked = await backend.chooseMixxxLibrary();
+        if (picked === null) { setNote(null); return; }
+        path = picked.path;
+      }
+      const [preview, patches] = await Promise.all([
+        backend.mixxxSyncPreview(path),
+        backend.mixxxSyncPatches(path),
+      ]);
+      setMixxxSync({ path, preview, patches });
+      setNote(null);
+    } catch (e) {
+      refuse(e instanceof Error ? e.message : "That Mixxx library could not be read.");
+    }
+  }, [advancedPrefs.mixxxIntegration, advancedPrefs.mixxxWritePlayCounts, advancedPrefs.mixxxLibraries, mixxxLibraries, report, refuse]);
+
+  const applyMixxxSync = useCallback(async () => {
+    const active = mixxxSync;
+    if (active === null) return;
+    setMixxxSyncBusy(true);
+    try {
+      const backend = await getBackend();
+      const applied = await backend.mixxxSyncApply(active.path);
+      report(applied.written === 0
+        ? "Recorded the Mixxx sync baseline."
+        : `Wrote ${applied.written} ${applied.written === 1 ? "change" : "changes"} to Mixxx. A backup was saved beside mixxxdb.sqlite.`);
+      setMixxxSync(null);
+    } catch (e) {
+      refuse(e instanceof Error ? e.message : "That Mixxx library could not be written.");
+    } finally {
+      setMixxxSyncBusy(false);
+    }
+  }, [mixxxSync, report, refuse]);
+
+  const revertMixxxSync = useCallback(async (patchId: string) => {
+    const active = mixxxSync;
+    if (active === null) return;
+    setMixxxSyncBusy(true);
+    try {
+      const backend = await getBackend();
+      const reverted = await backend.mixxxSyncRevert(active.path, patchId);
+      const preview = await backend.mixxxSyncPreview(active.path);
+      setMixxxSync({
+        ...active,
+        preview,
+        patches: active.patches.map((patch) => patch.id === patchId ? reverted : patch),
+      });
+      report("Reverted the last Mixxx sync.");
+    } catch (e) {
+      refuse(e instanceof Error ? e.message : "That Mixxx writeback could not be reverted.");
+    } finally {
+      setMixxxSyncBusy(false);
+    }
+  }, [mixxxSync, report, refuse]);
+
+  /**
    * Copies one Mixxx list into the playlists. The copy keeps no link back to
    * Mixxx — it is an rbxport playlist from then on — so it lands among the
    * DJ's own lists rather than in a folder of Mixxx's.
@@ -3003,6 +3080,10 @@ function AppBody() {
       void importMixxxFromMenu();
       return;
     }
+    if (outcome.action === "sync-mixxx") {
+      void syncMixxxFromMenu();
+      return;
+    }
     if (outcome.action === "export-xml") {
       void exportXmlFromMenu();
       return;
@@ -3053,7 +3134,7 @@ function AppBody() {
     openPreferences("view");
   }, [
     readOnly, advancedPrefs.protectLibrary, advancedPrefs.mixxxIntegration, importFromMenu, importFolderFromMenu,
-    importXmlFromMenu, importMixxxFromMenu, exportXmlFromMenu, refuse,
+    importXmlFromMenu, importMixxxFromMenu, syncMixxxFromMenu, exportXmlFromMenu, refuse,
     openPreferences, checkForUpdates, prefs, viewPrefs.tempoSlider, openReport,
     editHistory, runLibraryHistory, showMissingFiles, analysisDialogOpen, changeLayout,
   ]);
@@ -4359,6 +4440,16 @@ function AppBody() {
           total={duplicatePrompt.total} onAnswer={duplicatePrompt.settle} />
       ) : null}
       {skipNotice ? <ImportSkipsDialog skipped={skipNotice} onClose={() => setSkipNotice(null)} /> : null}
+      {mixxxSync ? (
+        <MixxxSyncDialog
+          preview={mixxxSync.preview}
+          patches={mixxxSync.patches}
+          busy={mixxxSyncBusy}
+          onApply={() => { void applyMixxxSync(); }}
+          onRevert={(patchId) => { void revertMixxxSync(patchId); }}
+          onClose={() => { if (!mixxxSyncBusy) setMixxxSync(null); }}
+        />
+      ) : null}
       {folderClashPrompt ? <FolderClashDialog name={folderClashPrompt.name} onAnswer={folderClashPrompt.settle} /> : null}
       {copyPrompt ? (
         <DeviceImportCopyDialog key={copyPrompt.id} plan={copyPrompt.plan}

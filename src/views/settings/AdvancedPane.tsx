@@ -220,7 +220,16 @@ export function AdvancedPane({ tab, summary }: {
             }}
           />
           <Note>
-            {t("Adds a Mixxx section beside the playlists, which reads Mixxx's mixxxdb.sqlite and shows its playlists and crates: open one, then copy it into your playlists with its files, beat grid, hot cues, loops, keys, ratings and colours. Mixxx stays the library you build sets in; nothing is written back to it. The libraries you open are remembered, and you can point the section at another one or add a second beside it.")}
+            {t("Adds a Mixxx section beside the playlists, which reads Mixxx's mixxxdb.sqlite and shows its playlists and crates: open one, then copy it into your playlists with its files, beat grid, hot cues, loops, keys, ratings and colours. Mixxx stays the library you build sets in. The libraries you open are remembered, and you can point the section at another one or add a second beside it.")}
+          </Note>
+          <Toggle
+            label={t("Write play counts and last played back to Mixxx")}
+            checked={advanced.mixxxWritePlayCounts}
+            disabled={!advanced.mixxxIntegration}
+            onChange={(mixxxWritePlayCounts) => set({ mixxxWritePlayCounts })}
+          />
+          <Note failed={advanced.mixxxWritePlayCounts}>
+            {t("Adds File › Sync with Mixxx… for play counts and last played. Only fields rbxport changed since the last import are written back, Mixxx must be closed, and a timestamped backup of mixxxdb.sqlite is made first. Conflicting changes are shown and never overwritten. Off by default.")}
           </Note>
         </Section>
         {/* RBXport's own opt-in (#1238), not on rekordbox's Browse tab. */}

@@ -13,6 +13,7 @@ import type {
   UpdateProgress, UpdateReady, XmlImportReport,
   ExportProgress, ExportReport, ExplorerChildren, ExplorerRoot, FilterValues, FolderPlaylistReport, Phrase, ImportReport,
   DatabaseDrive, EditHistoryState, ItunesLibrary, LibraryProblem, LibrarySummary, LinkPeerSeen, Meters, MixxxLibrary, MixxxTrack,
+  MixxxSyncApply, MixxxSyncPatch, MixxxSyncPreview,
   LinkStatus, MissingExportFile, MissingTrack, MissingTracks, PreviewState, UnanalysedTracks, ReferenceStickSettings, RelocateReport, RowDto, ScriptRequest, Tick,
   TreeNode, ViewHandle,
   MappedPathWritePlan, MappedPathWriteReport, PathMappingPreview, PathMappingsState, PathRoot, PathRule,
@@ -417,6 +418,10 @@ async function realBackend(): Promise<Backend> {
     importMixxx: (path, ids, confirmReplace, atRoot = false) =>
       importReplacing("import_mixxx", { path, ids: [...ids], atRoot }, confirmReplace),
     mixxxTracks: (path, list) => invoke<MixxxTrack[]>("mixxx_tracks", { path, list }),
+    mixxxSyncPreview: (path) => invoke<MixxxSyncPreview>("mixxx_sync_preview", { path }),
+    mixxxSyncApply: (path) => invoke<MixxxSyncApply>("mixxx_sync_apply", { path }),
+    mixxxSyncRevert: (path, patchId) => invoke<MixxxSyncPatch>("mixxx_sync_revert", { path, patchId }),
+    mixxxSyncPatches: (path) => invoke<MixxxSyncPatch[]>("mixxx_sync_patches", { path }),
     mixxxDefaultLibrary: (known) => invoke<string | null>("mixxx_default_library", { known }),
     mixxxLibraryAt: (path) => invoke<MixxxLibrary>("mixxx_library_at", { path }),
     chooseMixxxLibrary: async () => {

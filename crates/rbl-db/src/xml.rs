@@ -399,6 +399,7 @@ pub fn collection(library: &XmlLibrary) -> crate::importer::Collection {
             grid: track.grid.clone(),
             cues: track.cues.iter().filter_map(imported_cue).collect(),
             play_count: None,
+            last_played_at: None,
         })
         .collect();
     let nodes = library

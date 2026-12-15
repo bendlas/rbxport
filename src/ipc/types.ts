@@ -602,6 +602,21 @@ export interface Backend {
    */
   mixxxTracks(path: string, list: string): Promise<MixxxTrack[]>;
   /**
+   * What a writeback to the Mixxx library at `path` would change: play counts
+   * and last played only. Reads both libraries and the sidecar; writes
+   * nothing.
+   */
+  mixxxSyncPreview(path: string): Promise<MixxxSyncPreview>;
+  /**
+   * Applies the current merge to the Mixxx library at `path`. Mixxx must be
+   * closed; a timestamped backup is made first.
+   */
+  mixxxSyncApply(path: string): Promise<MixxxSyncApply>;
+  /** Puts back the Mixxx values one earlier sync replaced. */
+  mixxxSyncRevert(path: string, patchId: string): Promise<MixxxSyncPatch>;
+  /** The saved writeback patches for the Mixxx library at `path`, oldest first. */
+  mixxxSyncPatches(path: string): Promise<MixxxSyncPatch[]>;
+  /**
    * Writes the collection as rekordbox's XML where the platform's save
    * dialog says; resolves to how many tracks, or null when cancelled.
    */
@@ -2034,6 +2049,57 @@ export interface MixxxTrack {
   path: string;
   /** The file is not where Mixxx says it is: another machine's library, or a drive that is out. */
   missing: boolean;
+}
+
+/** A field value in a Mixxx sync preview or patch. */
+export type MixxxSyncValue =
+  | { kind: "playCount"; value: number }
+  | { kind: "lastPlayed"; value: string | null };
+
+/** One field a Mixxx sync would write, or did write. */
+export interface MixxxSyncChange {
+  mixxxId: number;
+  contentId: string;
+  label: string;
+  from: MixxxSyncValue;
+  to: MixxxSyncValue;
+}
+
+/** One field both sides changed differently. */
+export interface MixxxSyncConflict {
+  mixxxId: number;
+  contentId: string;
+  label: string;
+  base: MixxxSyncValue;
+  mine: MixxxSyncValue;
+  target: MixxxSyncValue;
+}
+
+/** What a Mixxx sync preview would change. */
+export interface MixxxSyncPreview {
+  library: string;
+  schemaVersion: number;
+  mixxxRunning: boolean;
+  changes: MixxxSyncChange[];
+  conflicts: MixxxSyncConflict[];
+  skipped: string[];
+  newBaselines: number;
+  mixxxChanges: number;
+}
+
+/** What a Mixxx sync apply did. */
+export interface MixxxSyncApply {
+  patchId: string | null;
+  written: number;
+}
+
+/** One saved Mixxx writeback patch. */
+export interface MixxxSyncPatch {
+  id: string;
+  createdAt: string;
+  library: string;
+  reverted: boolean;
+  changes: MixxxSyncChange[];
 }
 
 export interface XmlImportReport {

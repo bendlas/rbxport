@@ -53,6 +53,7 @@ pub struct Settings {
 
 /// One `library` row, joined to its `track_locations` row.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[allow(clippy::struct_excessive_bools, reason = "the flags are Mixxx's own columns, read as they are")]
 pub struct TrackRow {
     pub id: i64,
     /// The absolute path, as `track_locations.location` holds it.
@@ -61,6 +62,9 @@ pub struct TrackRow {
     pub filesize: u64,
     /// The path's `fs_deleted` flag: the file is gone from disk.
     pub fs_deleted: bool,
+    /// The path's `needs_verification` flag: Mixxx has not checked the file
+    /// is the same one since the library moved.
+    pub needs_verification: bool,
     /// `library.mixxx_deleted`: the track was removed from the collection.
     pub mixxx_deleted: bool,
 
@@ -321,7 +325,8 @@ SELECT l.id, t.location, t.filename, t.filesize, t.fs_deleted, l.mixxx_deleted,
        l.year, l.tracknumber, l.comment, l.duration, l.samplerate, l.channels, l.bitrate,
        l.rating, l.color, l.key_id, l.key,
        l.bpm, l.bpm_lock, l.beats, l.beats_version,
-       l.timesplayed, l.last_played_at, l.datetime_added, l.replaygain, l.replaygain_peak
+       l.timesplayed, l.last_played_at, l.datetime_added, l.replaygain, l.replaygain_peak,
+       t.needs_verification
 FROM library l
 INNER JOIN track_locations t ON t.id = l.id
 WHERE l.id = ?1";
@@ -381,5 +386,6 @@ fn track_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrackRow> {
         datetime_added: row.get(30)?,
         replaygain: row.get(31)?,
         replaygain_peak: row.get(32)?,
+        needs_verification: row.get::<_, Option<i64>>(33)?.unwrap_or(0) != 0,
     })
 }

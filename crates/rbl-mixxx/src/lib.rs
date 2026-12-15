@@ -225,6 +225,7 @@ fn imported_track(
         }),
         cues: cues.iter().filter_map(|cue| imported_cue(cue, offset_ms)).collect(),
         play_count: (row.timesplayed > 0).then_some(u32::try_from(row.timesplayed).unwrap_or(u32::MAX)),
+        last_played_at: row.last_played_at.clone(),
     }
 }
 

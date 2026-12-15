@@ -338,9 +338,53 @@ rather than to black.
 | `color` | `ColorID` | nearest of rekordbox's palette |
 | `bpm` | grid tempo | through the grid, not a `BPM` column edit |
 | `replaygain`, `replaygain_peak` | nothing | a linear ratio against Auto Gain's dB; Phase 4 |
-| `timesplayed`, `last_played_at` | nothing yet | Phase 4, with the history lists |
+| `timesplayed` | `DJPlayCount` | imported on a fresh import `[OBS]`; written back by stage 1 |
+| `last_played_at` | newest History session date | not imported (rbxport has no single column); written back by stage 1 when rbxport has a History row |
 | `datetime_added` | import time | see `[UNKNOWN]` below |
 | analysis blobs, waveforms | nothing | rbxport analyses its own |
+
+## Writeback (Phase 4, stage 1: play counts and last played)
+
+`File › Sync with Mixxx…` writes the changes rbxport made since the last
+import back to `mixxxdb.sqlite`. Stage 1 handles two fields:
+
+| Field | Mixxx column | rbxport value |
+| --- | --- | --- |
+| Play count | `library.timesplayed` | `djmdContent.DJPlayCount` |
+| Last played | `library.last_played_at` | newest `djmdHistory.DateCreated` (`Attribute = 0`) of a session holding the track |
+
+- **On import:** a freshly imported track takes Mixxx's `timesplayed` into
+  `DJPlayCount`, and `library.last_played_at` is recorded in the sidecar as
+  part of the merge base. rbxport has no column for last played itself.
+- **Sidecar:** `<data dir>/rbxport/mixxx/<blake3(canonical mixxxdb path)>/state.json`
+  (or `$RBXPORT_STATE_DIR/mixxx/…` when that test variable is set). Per track
+  it stores `mixxx_id`, `content_id`, `path`, `filesize`, `samplerate` and the
+  last agreed base (`play_count`, `last_played_at`).
+- **Three-way merge:** base = sidecar, mine = rbxport, target = Mixxx. A field
+  only rbxport changed is a change; only Mixxx changed is left alone and
+  counted; both changed to the same value advances the base; both changed
+  differently is a conflict that is shown and never written.
+- **Last played is only written when rbxport knows one.** A track with no
+  History row in rbxport has `None`, which never clears a date Mixxx holds.
+- **First sync without a sidecar entry** (libraries imported before stage 1)
+  records rbxport's current values as the baseline and writes nothing.
+- **Identity:** tracks match by `track_locations.location`. The sidecar's
+  path, `filesize`, `samplerate` and rbxport `content_id` must still agree;
+  `needs_verification` rows and identity changes are skipped with a line in
+  the preview.
+- **Guards before writing:** Mixxx must not be running (process-name check;
+  Mixxx has no lock file), the schema must still be 39 or 40, and a
+  `VACUUM INTO` backup named `<db>.rbxport-backup-YYYYMMDD-HHMM.sqlite` is
+  written beside the database before the first row changes. The update is one
+  transaction, and each row is re-checked against the value the preview saw.
+- **Patch record:** each non-empty write records
+  `<sidecar dir>/patches/<id>.json` with the old and new value of every field.
+  `Revert last sync` puts those old values back, refusing the whole revert if
+  Mixxx no longer holds what the patch wrote, and backs up first.
+- **Preference:** `advanced.mixxxWritePlayCounts` (Preferences › Advanced ›
+  Mixxx), default off and never inherited.
+- **Not in stage 1:** Mixxx history lists (`Playlists.hidden = 2`) are not
+  created or merged; ratings, cues, grid and gain writeback are later stages.
 
 ## What the report prints
 
@@ -376,8 +420,9 @@ files.
 ## Still unknown
 
 - The offsets above, until the transient harness is run.
-- Which writer path carries "times played" for a local track, and whether a
-  Mixxx history list should become rbxport history entries or a count.
+- Whether a Mixxx history list should become rbxport history entries or only
+  the count; stage 1 imports the count into `DJPlayCount` and leaves history
+  lists alone.
 - Whether Mixxx's analyse pass and rbxport's disagree about a grid's *first*
   beat often enough that "keep the grid" should be the default after an
   import rather than a box to tick.

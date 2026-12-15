@@ -108,6 +108,9 @@ pub struct ImportedTrack {
     pub cues: Vec<ImportedCue>,
     /// How many times the track has been played, when the source counts.
     pub play_count: Option<u32>,
+    /// When the track was last played, as the source spells it. Only a
+    /// writeback sidecar uses it; the library has no single column for it.
+    pub last_played_at: Option<String>,
 }
 
 impl ImportedTrack {
@@ -279,6 +282,15 @@ pub fn colour_id_of_rgb(rgb: u32) -> u8 {
         .map_or(0, |(id, _)| *id)
 }
 
+/// How a source track id landed in the library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedRef {
+    /// The `djmdContent.ID` the source track took or already had.
+    pub content_id: String,
+    /// Whether this import made the row, rather than reusing one.
+    pub imported: bool,
+}
+
 /// What importing a collection did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ImportReport {
@@ -306,6 +318,9 @@ pub struct ImportReport {
     /// The exact membership rows of every replaced playlist whose contents
     /// or order changed, in document order: what Undo puts back (#501).
     pub replacements: Vec<MembershipReplacement>,
+    /// How each source track id landed in the library, keyed by its
+    /// `source_id`. A track that was skipped is absent.
+    pub tracks_by_source: HashMap<String, ImportedRef>,
 }
 
 /// Imports a collection's tracks and tree through the writer.
@@ -357,6 +372,10 @@ pub fn import_with_grids(
                 // hot cue or retimes a grid the user edited.
                 if let Some(id) = writer.track_id_at(path)? {
                     report.existing += 1;
+                    report.tracks_by_source.insert(
+                        track.source_id.clone(),
+                        ImportedRef { content_id: id.clone(), imported: false },
+                    );
                     ids.insert(track.source_id.as_str(), id);
                 } else {
                     report.skipped.push(format!("{label}: {reason}"));
@@ -380,6 +399,10 @@ pub fn import_with_grids(
             }
         }
         report.tracks.push((id.clone(), track.title.clone()));
+        report.tracks_by_source.insert(
+            track.source_id.clone(),
+            ImportedRef { content_id: id.clone(), imported: true },
+        );
         ids.insert(track.source_id.as_str(), id);
         progress(done + 1, total);
     }
@@ -438,6 +461,10 @@ fn write_metadata(writer: &mut Writer, id: &str, track: &ImportedTrack) -> Resul
     let mut wrote = false;
     if let Some(stars) = track.rating.filter(|stars| *stars > 0) {
         writer.set_rating(id, stars)?;
+        wrote = true;
+    }
+    if let Some(count) = track.play_count.filter(|count| *count > 0) {
+        writer.set_field(id, TrackField::PlayCount, &count.min(999_999).to_string())?;
         wrote = true;
     }
     if let Some(comment) = track.comment.as_deref().map(str::trim).filter(|c| !c.is_empty()) {

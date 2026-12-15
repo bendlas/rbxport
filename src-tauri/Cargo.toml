@@ -36,6 +36,8 @@ rbl-db = { path = "../crates/rbl-db" }
 # Reading a Mixxx library for File › Import Mixxx Library (see
 # `mixxx_import`), and its own crate so nothing else depends on it.
 rbl-mixxx = { path = "../crates/rbl-mixxx" }
+# Writing a chosen set of rbxport-side changes back to Mixxx.
+rbl-mixxx-write = { path = "../crates/rbl-mixxx-write" }
 rbl-index = { path = "../crates/rbl-index" }
 rbl-anlz = { path = "../crates/rbl-anlz" }
 rbl-analysis = { path = "../crates/rbl-analysis" }

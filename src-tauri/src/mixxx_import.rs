@@ -309,6 +309,18 @@ pub async fn import_mixxx<R: tauri::Runtime>(
                         .map(|()| true)
                         .map_err(|error| rbl_db::DbError::WriteRefused(error.to_string()))
                 })?;
+                // Remember the merge base for a later writeback. A sidecar
+                // that cannot be written does not undo an import that already
+                // committed; the next import or first sync records it again.
+                let records = crate::mixxx_sync::import_records(writer.library().connection(), &mixxx, &collection, &report)?;
+                if let Err(error) = rbl_mixxx_write::record_import(
+                    &rbl_mixxx_write::default_state_root(),
+                    std::path::Path::new(&path),
+                    mixxx.settings().schema_version,
+                    &records,
+                ) {
+                    tracing::warn!(error = %error, "could not record the Mixxx sync baseline");
+                }
                 Ok(Ok(report))
             })
             .map_err(write_error)?;

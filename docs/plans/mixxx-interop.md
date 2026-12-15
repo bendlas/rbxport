@@ -1,7 +1,8 @@
 # Mixxx interop
 
 Plan prepared December 12, 2026. Phases 0–2 and the import half of Phase 3's
-follow-up are **implemented**; Phase 4 (writeback) is not started. The
+follow-up are **implemented**; Phase 4 stage 1 (play counts and last played)
+is implemented. The
 `FFmpeg`/case-D MP3 offset is measured (26 ms, 2026-10); the other offset
 measurements Phase 0 asked for are still outstanding. What was measured
 lives in [the reference page](../reference/mixxx-interop.md), not here.

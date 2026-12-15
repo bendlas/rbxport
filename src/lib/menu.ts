@@ -15,6 +15,7 @@ export type MenuAction =
   | "import-xml"
   | "import-itunes"
   | "import-mixxx"
+  | "sync-mixxx"
   | "export-xml"
   | "missing"
   | "duplicates"
@@ -47,6 +48,10 @@ const COMMANDS: Record<string, MenuCommand> = {
   // Reading a Mixxx library is a read; the import writes, and is refused
   // while the library is read-only like every other import.
   "import-mixxx": { action: "import-mixxx", writes: true },
+  // Reads rbxport and its Mixxx sidecar, and writes only Mixxx's database
+  // (with its own closed-Mixxx guard and backup), so Library Protection
+  // does not disable it.
+  "sync-mixxx": { action: "sync-mixxx", writes: false },
   "export-xml": { action: "export-xml", writes: false },
   // Listing missing files reads; the manager's own buttons are what write,
   // and they are greyed while the library is read-only.

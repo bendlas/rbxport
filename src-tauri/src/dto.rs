@@ -672,6 +672,72 @@ pub struct MixxxTrackDto {
     pub missing: bool,
 }
 
+/// A filed value in a Mixxx sync preview or patch. Mirrors
+/// `rbl_mixxx_write::FieldValue`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
+pub enum MixxxSyncValueDto {
+    PlayCount(i64),
+    LastPlayed(Option<String>),
+}
+
+/// One field a Mixxx sync would write, or did write.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixxxSyncChangeDto {
+    pub mixxx_id: i64,
+    pub content_id: String,
+    pub label: String,
+    pub from: MixxxSyncValueDto,
+    pub to: MixxxSyncValueDto,
+}
+
+/// One field both sides changed differently.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixxxSyncConflictDto {
+    pub mixxx_id: i64,
+    pub content_id: String,
+    pub label: String,
+    pub base: MixxxSyncValueDto,
+    pub mine: MixxxSyncValueDto,
+    pub target: MixxxSyncValueDto,
+}
+
+/// What a Mixxx sync preview would do.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixxxSyncPreviewDto {
+    pub library: String,
+    pub schema_version: i64,
+    pub mixxx_running: bool,
+    pub changes: Vec<MixxxSyncChangeDto>,
+    pub conflicts: Vec<MixxxSyncConflictDto>,
+    pub skipped: Vec<String>,
+    pub new_baselines: u32,
+    pub mixxx_changes: u32,
+}
+
+/// What a Mixxx sync apply did.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixxxSyncApplyDto {
+    /// The patch record's id, when anything was written.
+    pub patch_id: Option<String>,
+    pub written: u32,
+}
+
+/// One saved Mixxx writeback patch.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixxxSyncPatchDto {
+    pub id: String,
+    pub created_at: String,
+    pub library: String,
+    pub reverted: bool,
+    pub changes: Vec<MixxxSyncChangeDto>,
+}
+
 /// One explicit library backup, for Preferences › Backups.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

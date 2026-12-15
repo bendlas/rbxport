@@ -298,6 +298,11 @@ fn build_with_labels<R: Runtime>(
     let import_mixxx =
         MenuItemBuilder::with_id("import-mixxx", label(labels, "Import Mixxx Library…"))
             .build(app)?;
+    // RBXport's own writeback, beside the import it mirrors: a later phase
+    // of the same Mixxx relationship, gated by its own preference.
+    let sync_mixxx =
+        MenuItemBuilder::with_id("sync-mixxx", label(labels, "Sync with Mixxx…"))
+            .build(app)?;
     let export_xml = MenuItemBuilder::with_id(
         "export-xml",
         label(labels, "Export Collection in xml format…"),
@@ -347,6 +352,7 @@ fn build_with_labels<R: Runtime>(
         .item(&import_xml)
         .item(&import_itunes)
         .item(&import_mixxx)
+        .item(&sync_mixxx)
         .separator()
         .item(&missing)
         .item(&duplicates)
