@@ -1353,7 +1353,7 @@ pub async fn export_playlist<R: tauri::Runtime>(
         let mut reservation = reserve_export(&progress_app, destination, None)?;
         reservation.xdj_r1_support = xdj_r1_support.unwrap_or(false);
         let selection = playlist_export_selection(&state, &library, &share, destination, reservation.volume()?, &playlist, delete_unlisted_music.unwrap_or(false))?;
-        write_export_registered(&progress_app, destination, &selection, defaults.as_ref(), compatibility_format, &reservation)
+        write_export_registered(&progress_app, destination, &selection, defaults.as_ref(), compatibility_format, &reservation, 0)
             .inspect_err(|error| {
                 if matches!(error.kind, ErrorKind::Cancelled) {
                     return;
@@ -1657,7 +1657,7 @@ fn sync_one_device<R: tauri::Runtime>(
     progress("writing");
     let stick = std::path::Path::new(&destination);
     let written = reservation.check(stick).and_then(|()| reservation.volume().and_then(|volume| selection.for_stick_bound(state, library, share, stick, delete_unlisted_music, volume)))
-        .and_then(|selection| write_export_registered(app, stick, &selection, defaults, compatibility_format, reservation));
+        .and_then(|selection| write_export_registered(app, stick, &selection, defaults, compatibility_format, reservation, 0));
     match written {
         Ok(report) => {
             let mut result = SyncDeviceReportDto { path: destination.clone(), report: Some(report), error: None, ejected: false, eject_error: None };
@@ -1838,7 +1838,7 @@ pub async fn export_tracks_to_device<R: tauri::Runtime>(
         let mut reservation = reserve_export(&progress_app, stick, None)?;
         reservation.xdj_r1_support = xdj_r1_support.unwrap_or(false);
         let selection = track_export_selection(&state, &library, &share, stick, reservation.volume()?, &tracks)?;
-        write_export_registered(&progress_app, stick, &selection, defaults.as_ref(), compatibility_format, &reservation)
+        write_export_registered(&progress_app, stick, &selection, defaults.as_ref(), compatibility_format, &reservation, 0)
     })
     .await?;
     let _ = tauri::Emitter::emit(&app, "export:done", &report);
@@ -1873,8 +1873,11 @@ pub async fn export_mixxx_list<R: tauri::Runtime>(
         let stick = std::path::Path::new(&destination);
         let mut reservation = reserve_export(&progress_app, stick, None)?;
         reservation.xdj_r1_support = xdj_r1_support.unwrap_or(false);
-        let selection = mixxx_selection(&state, &library, stick, reservation.volume()?, std::path::Path::new(&path), &list)?;
-        write_export_registered(&progress_app, stick, &selection, defaults.as_ref(), compatibility_format, &reservation)
+        let emitter = ProgressEmitter::new(&progress_app, stick, &reservation.id, reservation.started, 0);
+        let selection = mixxx_selection(&state, &library, stick, reservation.volume()?, std::path::Path::new(&path), &list, &mut |done, total, title| {
+            emitter.preparing(u32::try_from(done).unwrap_or(u32::MAX), total, title);
+        })?;
+        write_export_registered(&progress_app, stick, &selection, defaults.as_ref(), compatibility_format, &reservation, emitter.sequence.get())
     })
     .await?;
     let _ = tauri::Emitter::emit(&app, "export:done", &report);
@@ -1948,6 +1951,7 @@ pub(crate) fn mixxx_selection(
     volume: &rbl_core::durable::VolumeIdentity,
     mixxx_path: &std::path::Path,
     list: &str,
+    progress: &mut dyn FnMut(usize, u32, String),
 ) -> AppResult<ExportSelection> {
     check_reserved_stick(volume, stick)?;
     let mixxx = rbl_mixxx::Library::open(mixxx_path).map_err(|error| crate::mixxx_import::mixxx_error(&error))?;
@@ -1966,11 +1970,16 @@ pub(crate) fn mixxx_selection(
     // indices into the selection's track list.
     let mut index_of: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     let mut tracks = Vec::new();
+    // What is left is a decode and a waveform per track, which for a long list
+    // is minutes: the caller hears about each one rather than the job sitting
+    // on its first event.
+    let total = u32::try_from(collection.tracks.len()).unwrap_or(u32::MAX);
     for track in &collection.tracks {
         let Some(path) = track.path.as_deref() else { continue };
         if index_of.contains_key(track.source_id.as_str()) {
             continue;
         }
+        progress(tracks.len(), total, track.title.clone());
         let at = tracks.len();
         index_of.insert(track.source_id.as_str(), at);
         tracks.push(foreign_mixxx_track(path, track));
@@ -2980,57 +2989,79 @@ fn disconnected_during_export(destination: &std::path::Path, error: AppError) ->
     .with_detail(detail)
 }
 
-fn write_export_registered<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    destination: &std::path::Path,
-    selection: &ExportSelection,
-    defaults: Option<&crate::device_settings::StickDefaultsDto>,
-    compatibility_format: Option<rbl_export::CompatibilityFormat>,
-    reservation: &ExportReservation<R>,
-) -> AppResult<ExportReportDto> {
-    reservation.check(destination)?;
-    // rekordbox keeps the computer from idle sleep while it runs, exports
-    // included. [ASSUME] Idle sleep part-way through a long sync may also
-    // cut the stick off under the writes; that is not established.
-    let _awake = rbl_devices::awake::KeepAwake::new(&format!("RBXport is writing to {}", destination.display()));
-    let total = u32::try_from(selection.tracks.len()).unwrap_or(u32::MAX);
-    let path = destination.to_string_lossy().into_owned();
-    let cancel = &reservation.cancel;
-    let started = reservation.started;
-    let job_id = &reservation.id;
-    let sequence = std::cell::Cell::new(1_u64);
-    let last_emit = std::cell::Cell::new(started.checked_sub(std::time::Duration::from_secs(1)).unwrap_or(started));
-    let last_stage = std::cell::Cell::new("");
-    let last_unit = std::cell::Cell::new("");
-    let stage_started = std::cell::Cell::new(started);
-    let last_title = std::cell::RefCell::new(String::new());
-    let emit = |state, done, title: String, details: Option<&rbl_export::ExportProgress>| {
+/// The export progress events a job emits, throttled and sequenced.
+///
+/// Shared by the two halves of a job that happen before the writer is called —
+/// reading a Mixxx list, which decodes and authors analysis per track — and the
+/// export itself, so a long preparation shows the same bar in the status bar
+/// that the copying does, under the same job.
+struct ProgressEmitter<'a, R: tauri::Runtime> {
+    app: &'a tauri::AppHandle<R>,
+    path: String,
+    job_id: String,
+    started: std::time::Instant,
+    total: u32,
+    sequence: std::cell::Cell<u64>,
+    last_emit: std::cell::Cell<std::time::Instant>,
+    last_stage: std::cell::Cell<&'static str>,
+    last_unit: std::cell::Cell<&'static str>,
+    stage_started: std::cell::Cell<std::time::Instant>,
+    last_title: std::cell::RefCell<String>,
+}
+
+impl<'a, R: tauri::Runtime> ProgressEmitter<'a, R> {
+    fn new(app: &'a tauri::AppHandle<R>, destination: &std::path::Path, job_id: &str, started: std::time::Instant, total: u32) -> Self {
+        Self {
+            app,
+            path: destination.to_string_lossy().into_owned(),
+            job_id: job_id.to_owned(),
+            started,
+            total,
+            sequence: std::cell::Cell::new(1_u64),
+            last_emit: std::cell::Cell::new(started.checked_sub(std::time::Duration::from_secs(1)).unwrap_or(started)),
+            last_stage: std::cell::Cell::new(""),
+            last_unit: std::cell::Cell::new(""),
+            stage_started: std::cell::Cell::new(started),
+            last_title: std::cell::RefCell::new(String::new()),
+        }
+    }
+
+    /// Something the writer does not report — a Mixxx track being prepared —
+    /// counted in tracks, which is the unit a caller with no details has.
+    fn preparing(&self, done: u32, total: u32, title: String) {
+        self.publish("preparing", done, total, "tracks", title, None);
+    }
+
+    fn emit(&self, state: &'static str, done: u32, title: String, details: Option<&rbl_export::ExportProgress>) {
+        let total = details.map_or(self.total, |p| u32::try_from(p.total).unwrap_or(u32::MAX));
+        self.publish(state, done, total, details.map_or("tracks", |p| p.unit), title, details);
+    }
+
+    fn publish(&self, state: &'static str, done: u32, total: u32, unit: &'static str, title: String, details: Option<&rbl_export::ExportProgress>) {
         let now = std::time::Instant::now();
-        let unit = details.map_or("tracks", |p| p.unit);
-        let same_phase = last_stage.get() == state && last_unit.get() == unit;
-        let same_operation = same_phase && *last_title.borrow() == title;
-        if same_phase && now.duration_since(last_emit.get()) < std::time::Duration::from_millis(100) { return; }
-        if !same_operation { stage_started.set(now); last_title.borrow_mut().clone_from(&title); }
-        last_emit.set(now);
-        last_stage.set(state);
-        last_unit.set(unit);
-        sequence.set(sequence.get() + 1);
+        let same_phase = self.last_stage.get() == state && self.last_unit.get() == unit;
+        let same_operation = same_phase && *self.last_title.borrow() == title;
+        if same_phase && now.duration_since(self.last_emit.get()) < std::time::Duration::from_millis(100) { return; }
+        if !same_operation { self.stage_started.set(now); self.last_title.borrow_mut().clone_from(&title); }
+        self.last_emit.set(now);
+        self.last_stage.set(state);
+        self.last_unit.set(unit);
+        self.sequence.set(self.sequence.get() + 1);
         let progress = ExportProgressDto {
             bytes_per_second: details.filter(|p| p.unit == "bytes").map_or(0, |p| {
-                let ms = u64::try_from(stage_started.get().elapsed().as_millis()).unwrap_or(u64::MAX);
+                let ms = u64::try_from(self.stage_started.get().elapsed().as_millis()).unwrap_or(u64::MAX);
                 if ms < 200 { 0 } else { p.bytes_done.saturating_mul(1000) / ms }
             }),
-            path: destination.to_string_lossy().into_owned(), state, done,
-            total: details.map_or(total, |p| u32::try_from(p.total).unwrap_or(u32::MAX)), title,
-            job_id: job_id.clone(), sequence: sequence.get(),
-            unit: details.map_or("tracks", |p| p.unit),
+            path: self.path.clone(), state, done, total, title,
+            job_id: self.job_id.clone(), sequence: self.sequence.get(),
+            unit,
             bytes_done: details.map_or(0, |p| p.bytes_done), bytes_total: details.map_or(0, |p| p.bytes_total),
             tracks_done: details.map_or(0, |p| u32::try_from(p.tracks_done).unwrap_or(u32::MAX)),
             tracks_total: details.map_or(0, |p| u32::try_from(p.tracks_total).unwrap_or(u32::MAX)),
             reused: details.map_or(0, |p| u32::try_from(p.reused).unwrap_or(u32::MAX)),
             copied: details.map_or(0, |p| u32::try_from(p.copied).unwrap_or(u32::MAX)),
             converted: details.map_or(0, |p| u32::try_from(p.converted).unwrap_or(u32::MAX)),
-            elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            elapsed_ms: u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
             can_cancel: matches!(state, "preparing" | "planning" | "checking" | "copying" | "converting" | "database"),
             up_to_date: false,
             warnings_count: 0,
@@ -3038,8 +3069,32 @@ fn write_export_registered<R: tauri::Runtime>(
         if let Ok(mut jobs) = EXPORT_PROGRESS.lock() {
             jobs.insert(progress.path.clone(), progress.clone());
         }
-        let _ = tauri::Emitter::emit(app, "export:progress", progress);
-    };
+        let _ = tauri::Emitter::emit(self.app, "export:progress", progress);
+    }
+}
+
+fn write_export_registered<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    destination: &std::path::Path,
+    selection: &ExportSelection,
+    defaults: Option<&crate::device_settings::StickDefaultsDto>,
+    compatibility_format: Option<rbl_export::CompatibilityFormat>,
+    reservation: &ExportReservation<R>,
+    sequence: u64,
+) -> AppResult<ExportReportDto> {
+    reservation.check(destination)?;
+    // rekordbox keeps the computer from idle sleep while it runs, exports
+    // included. [ASSUME] Idle sleep part-way through a long sync may also
+    // cut the stick off under the writes; that is not established.
+    let _awake = rbl_devices::awake::KeepAwake::new(&format!("RBXport is writing to {}", destination.display()));
+    let cancel = &reservation.cancel;
+    let total = u32::try_from(selection.tracks.len()).unwrap_or(u32::MAX);
+    let path = destination.to_string_lossy().into_owned();
+    // A job that reported progress before this — reading a Mixxx list — keeps
+    // counting up, so the window does not take these for events it has seen.
+    let emitter = ProgressEmitter::new(app, destination, &reservation.id, reservation.started, total);
+    emitter.sequence.set(sequence.max(1));
+    let emit = |state, done, title: String, details: Option<&rbl_export::ExportProgress>| emitter.emit(state, done, title, details);
     emit("preparing", 0, String::new(), None);
     let done = std::cell::Cell::new(0);
     let result = write_export(
@@ -6825,7 +6880,10 @@ mod tests {
         let list = mixxx.add_playlist("Warm Up", 0, 0, &[second, first]);
 
         let library = state.library().unwrap();
-        let selection = super::mixxx_selection(&state, &library, stick, &captured(stick), &mixxx.db, &format!("mixxx:p:{list}")).unwrap();
+        // What the status bar shows while the list is read: one event a track.
+        let mut seen = Vec::new();
+        let selection = super::mixxx_selection(&state, &library, stick, &captured(stick), &mixxx.db, &format!("mixxx:p:{list}"), &mut |done, total, title| seen.push((done, total, title))).unwrap();
+        assert_eq!(seen.iter().map(|(done, total, _)| (*done, *total)).collect::<Vec<_>>(), [(0, 2), (1, 2)]);
 
         assert_eq!(selection.tracks.len(), 2);
         assert!(selection.tracks.iter().all(|track| track.id == 0), "nothing here is in the library");
@@ -6855,7 +6913,7 @@ mod tests {
         let list = mixxx.add_playlist("Warm Up", 0, 0, &[track]);
 
         let library = state.library().unwrap();
-        let sent = super::mixxx_selection(&state, &library, stick, &captured(stick), &mixxx.db, &format!("mixxx:p:{list}")).unwrap();
+        let sent = super::mixxx_selection(&state, &library, stick, &captured(stick), &mixxx.db, &format!("mixxx:p:{list}"), &mut |_, _, _| {}).unwrap();
         super::write_export(stick, &sent, None, None, None, false, false, &mut |_| {}, &|| false).unwrap();
         let record = rbl_export::Manifest::load(stick).expect("the stick's record");
         assert_eq!(record.mixxx.as_ref().map(|m| m.schema), Some(39));
@@ -6883,7 +6941,7 @@ mod tests {
         let track = mixxx.add_track("Sent", "A");
         let list = mixxx.add_playlist("Warm Up", 0, 0, &[track]);
         let library = state.library().unwrap();
-        let sent = super::mixxx_selection(&state, &library, stick, &captured(stick), &mixxx.db, &format!("mixxx:p:{list}")).unwrap();
+        let sent = super::mixxx_selection(&state, &library, stick, &captured(stick), &mixxx.db, &format!("mixxx:p:{list}"), &mut |_, _, _| {}).unwrap();
         super::write_export(stick, &sent, None, None, None, false, false, &mut |_| {}, &|| false).unwrap();
         let mut record = rbl_export::Manifest::load(stick).expect("the stick's record");
         let audio = record.tracks[0].audio.clone();

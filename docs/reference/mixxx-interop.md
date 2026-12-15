@@ -439,10 +439,13 @@ player's stick holding the list as it stands, and **nothing in `master.db`**:
 - the **list** becomes a `SourcePlaylist` with `id: 0`, so no library playlist
   is involved; the folder over Mixxx's lists keeps its name if the folder was
   what was sent.
-- the stick's **record** is rbxport's own (`Manifest`), so the stick can be
-  synced again from this library — but its foreign tracks are not in that
-  library, and a cleanup pass would remove them. Recording the list's Mixxx
-  origin is the next piece of 6b, and it is what a read-back needs.
+- the stick's **record** says where the list came from: `Manifest.mixxx` names
+  the `mixxxdb.sqlite` and its schema, and the playlist's `mixxx_list` names
+  the Mixxx list (`playlist` or `crate`, and its id). A cleanup sync of this
+  library therefore leaves those files alone — they have no library id, and the
+  record says whose they are — and a playlist the sync carries keeps the origin.
+- progress is reported **per track while it is prepared**, so a long list moves
+  the status bar's bar from the first track rather than at the first copy.
 
 `export_mixxx_list(path, list, destination, defaults, compatibility, rxdjR1)`
 is the command; `list` is the same tree id the pane holds (`mixxx:p:<id>`,
