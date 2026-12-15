@@ -4165,6 +4165,7 @@ function AppBody() {
             sending={mixxxSending}
             devices={mixxxSticks}
             onSend={(destination) => { void sendMixxxList(mixxxSelection.node, destination); }}
+            onLookForDevices={() => { void getBackend().then((backend) => backend.listDevices()).then(setDevices, () => {}); }}
             readOnly={readOnly}
           />
         ) : selectedDevice ? (

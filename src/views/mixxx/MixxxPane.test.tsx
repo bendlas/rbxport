@@ -250,10 +250,17 @@ describe("MixxxPane", () => {
     expect(container.querySelector('[aria-label="Send to device"]')).toBeNull();
   });
 
-  it("offers no send when no stick is connected", async () => {
-    act(() => root.render(<MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} onSend={() => {}} devices={[]} />));
+  it("says no stick is connected rather than pretending the action is not there", async () => {
+    const looked = vi.fn();
+    act(() => root.render(
+      <MixxxPane path="/mx/mixxxdb.sqlite" node={NODE} list="mixxx:p:1" onCopy={() => {}} onSend={() => {}} devices={[]} onLookForDevices={looked} />,
+    ));
     await settle();
-    expect([...container.querySelectorAll("button")].some((one) => one.textContent === "Send to device…")).toBe(false);
+    const send = [...container.querySelectorAll("button")].find((one) => one.textContent === "Send to device…");
+    expect(send).toBeDefined();
+    act(() => send?.click());
+    expect(looked).toHaveBeenCalled();
+    expect(container.querySelector('[aria-label="Send to device"]')?.textContent).toContain("No USB device is connected");
   });
 
   it("refuses the copy in a read-only library rather than starting one", async () => {
