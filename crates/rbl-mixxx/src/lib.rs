@@ -175,7 +175,6 @@ fn collection_placed(
         }
     }
 
-    let offsets = Offset::detection_order();
     let rows = library.tracks(&order)?;
     for row in rows {
         let source_id = row.id.to_string();
@@ -184,7 +183,7 @@ fn collection_placed(
             (Some(bytes), Some(rate)) if rate > 0 => beats::imported_grid(row.beats_version.as_deref(), bytes, rate, row.bpm),
             _ => None,
         };
-        collection.tracks.push(imported_track(&row, &source_id, &cues, grid, &offsets));
+        collection.tracks.push(imported_track(&row, &source_id, &cues, grid));
     }
     // A list names its tracks by the id they landed under, which is the
     // library's id as text: two imports keep their lists even where a track
@@ -203,10 +202,9 @@ fn imported_track(
     source_id: &str,
     cues: &[Cue],
     grid: Option<ImportedGrid>,
-    offsets: &Offset,
 ) -> ImportedTrack {
     let path = std::path::PathBuf::from(row.location.clone());
-    let offset_ms = offsets.for_track(row).millis;
+    let offset_ms = Offset::for_track(row).millis;
     ImportedTrack {
         source_id: source_id.to_owned(),
         path: Some(path),

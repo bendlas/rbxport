@@ -1,8 +1,9 @@
 # Mixxx interop
 
 Plan prepared December 12, 2026. Phases 0–2 and the import half of Phase 3's
-follow-up are **implemented**; Phase 4 (writeback) is not started, and the
-offset measurements Phase 0 asked for are still outstanding. What was measured
+follow-up are **implemented**; Phase 4 (writeback) is not started. The
+`FFmpeg`/case-D MP3 offset is measured (26 ms, 2026-10); the other offset
+measurements Phase 0 asked for are still outstanding. What was measured
 lives in [the reference page](../reference/mixxx-interop.md), not here.
 Evidence markers follow the usual convention: `[OBS]` observed in source,
 `[ASSUME]`, `[UNKNOWN]`.
@@ -352,7 +353,7 @@ the shared intermediate exist from phase 1.
 | Date added | `datetime_added` | `DateCreated` | Import where the writer allows it; otherwise leave as import time and say so. |
 | Waveform | Mixxx analysis blobs | ANLZ `PWV*` | Never imported. rbxport analyses it. |
 
-## Where this stands (2026-10, after Phase 6a)
+## Where this stands (2026-10, after Phase 6a and 6b)
 
 Shipped and in use:
 
@@ -364,33 +365,27 @@ Shipped and in use:
 | copy one list into the Playlists root, severing the link | `rbl_mixxx::collection_at_root` + `import_mixxx(at_root)` |
 | rows select, show their facts, load onto a deck, drag (deck / playlist / stick) | `src/lib/mixxxRow.ts` — loose `file:` ids |
 | keep-the-grid import | `AnalysisSettings.keep_grid`, Preferences › Analysis |
+| send a Mixxx list to a stick without importing it (grid, cues, waveform; origin recorded on the stick) | MixxxPane "Send to device…", `mixxx_selection`, `Manifest.mixxx` |
 
 Still open, in the order the plan recommends — but the DJ's answer decides:
 
-1. **Phase 6b — send a Mixxx list to a stick without importing it.** The one
-   visible action of the settled design that does not exist. The work is a
-   *foreign-track export* path: `export_tracks_to_device` and the USB writer
-   build the stick's database from a `master.db` snapshot, so a track rbxport
-   does not hold cannot be written at all today. Needed: a track source the
-   writer can be handed (audio path, metadata, an authored ANLZ, no library
-   row), the stick's own row ids assigned by the writer, and a decision on what
-   the stick records about the list's origin (see 3). Large: new export path,
-   not a flag on the old one.
-2. **Phase 4 — writeback** (play counts → ratings → cues → grid → gain). This
+1. **Phase 4 — writeback** (play counts → ratings → cues → grid → gain). This
    is the DJ's original "later" want: adjustments made in rbxport going back to
    Mixxx. Needs the sidecar identity/merge-base (design §7), a three-way merge
    per field, a conflict view, the Mixxx-closed guard and a backup. Also the
-   only thing that would make a two-way bind meaningful.
-3. **Read-back routing.** A stick written from a Mixxx list should read its
-   history/cues back into Mixxx. Depends on 1 (the stick must record which
-   lists are Mixxx's) and is close to 4.
-4. **Phase 0 — offsets.** Everything still ships at zero, tagged `[UNKNOWN]`.
-   Measuring needs a person at a scratch Mixxx profile (~15 min, recipe in
+   only thing that would make a two-way bind meaningful. Play counts, ratings
+   and history do not depend on the MP3 timeline work; cues and grid do.
+2. **Read-back routing.** A stick written from a Mixxx list should read its
+   history/cues back into Mixxx; the origin record is already on the stick.
+   Shares Phase 4's writeback plumbing.
+3. **Phase 0 — offsets.** `FFmpeg`/case D is measured (26 ms) and applied;
+   the rest still ships at zero, tagged `[UNKNOWN]`. Measuring the remaining
+   cells needs a person at a scratch Mixxx profile (~15 min, recipe in
    `docs/reference/mixxx-interop.md`); headless Mixxx will not scan or analyse.
-5. **Phase 5 — verify an export in Mixxx 2.5.6** (`/nix/store/0gf0wgwkfhr70z6slgazs6hl38kl8b44-mixxx-2.5.6/bin/mixxx`):
+4. **Phase 5 — verify an export in Mixxx 2.5.6** (`/nix/store/0gf0wgwkfhr70z6slgazs6hl38kl8b44-mixxx-2.5.6/bin/mixxx`):
    export a set to a stick, open it, check playlists, grids, cues, keys. Cheap,
    mechanical, and the cheapest live probe of the offset question.
-6. **6a leftovers**: the pane orders by any column and virtualizes its rows
+5. **6a leftovers**: the pane orders by any column and virtualizes its rows
    (done), the Sync Manager's Mixxx column is retired (done). Left: no
    waveform/grid for a Mixxx row on the deck, and the pane's rows do not appear
    in the Info panel by design.
@@ -413,10 +408,9 @@ Acceptance: fixtures produce the same mapping output twice in a row; the real
 library parses with zero decoded-row errors and a count matching
 `SELECT count(*) FROM library WHERE mixxx_deleted = 0`.
 
-Done: the fixture builder and the reference page. Outstanding: the real
-library *on this machine*, and the transient harness that turns the offset
-table from a citation into a measurement. Until then `offset.rs` returns zero
-and prints its reason per track. A copy of a library from another computer
+Done: the fixture builder, the reference page, and the MP3 case-D/`FFmpeg`
+measurement (26 ms). Outstanding: the real library *on this machine*, and the
+remaining offset cells. A copy of a library from another computer
 does satisfy the count check, which is how the reader was verified
 (20,661 rows, zero decode errors), but not the offset check.
 

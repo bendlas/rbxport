@@ -128,6 +128,11 @@ pub fn rekordbox_lead_frames<R: Read + Seek>(reader: &mut R) -> i64 {
 }
 
 fn lead_frames<R: Read + Seek>(reader: &mut R) -> std::io::Result<i64> {
+    Ok(lead_in(&bytes_after_id3(reader)?))
+}
+
+/// The first [`SCAN_BYTES`] after any leading `ID3v2` tags.
+fn bytes_after_id3<R: Read + Seek>(reader: &mut R) -> std::io::Result<Vec<u8>> {
     let mut at = 0u64;
     // ID3v2 tags, one after another, as rekordbox's analyzer skips them.
     loop {
@@ -143,7 +148,49 @@ fn lead_frames<R: Read + Seek>(reader: &mut R) -> std::io::Result<i64> {
     reader.seek(SeekFrom::Start(at))?;
     let mut bytes = Vec::with_capacity(SCAN_BYTES);
     reader.take(SCAN_BYTES as u64).read_to_end(&mut bytes)?;
-    Ok(lead_in(&bytes))
+    Ok(bytes)
+}
+
+/// The timing-shift case of `mp3guessenc` an MP3 falls into, when its header
+/// can be read: `A` no Xing/Info header, `B` an Xing/Info header but no LAME
+/// tag, `C` a LAME tag with no music CRC, `D` a LAME tag with a music CRC.
+/// `None` for anything that is not an MPEG Layer III stream this can read.
+///
+/// These are the cases Mixxx's rekordbox offset table is keyed by
+/// (`offset` in `crates/rbl-mixxx`). The rule is the one `MixxxToRekordbox`'s
+/// `get_case_mp3` uses over `eyed3`'s header: a Xing/Info frame (VBRI is not
+/// one), the 36-byte LAME tag after the Xing fields, and its music CRC at
+/// bytes 32..34 of that tag.
+pub fn timing_case<R: Read + Seek>(reader: &mut R) -> std::io::Result<Option<char>> {
+    Ok(case_in(&bytes_after_id3(reader)?))
+}
+
+fn case_in(bytes: &[u8]) -> Option<char> {
+    let (at, header) = *first_frames(bytes).first()?;
+    let frame = bytes.get(at..at + header.length)?;
+    if !is_tag_frame(frame, &header) {
+        return Some('A');
+    }
+    // A VBRI header is not a Xing/Info header, and the table has no case for
+    // it: it stays A, as `has_xing_info` in the reference implementation says.
+    let side = 4 + header.side_info();
+    if !matches!(frame.get(side..side + 4), Some(b"Xing" | b"Info")) {
+        return Some('A');
+    }
+    let flags = u32::from_be_bytes(frame.get(side + 4..side + 8)?.try_into().ok()?);
+    let mut xing_size = 8usize;
+    for (bit, bytes) in [(1, 4), (2, 4), (4, 100), (8, 4)] {
+        if flags & bit != 0 {
+            xing_size += bytes;
+        }
+    }
+    let lame = side + xing_size;
+    let Some(tag) = frame.get(lame..lame + 36) else { return Some('B') };
+    if tag.get(..9)?.iter().all(|&b| b == 0) {
+        return Some('B');
+    }
+    let music_crc = u16::from_be_bytes([tag[32], tag[33]]);
+    Some(if music_crc > 0 { 'D' } else { 'C' })
 }
 
 /// [`rekordbox_lead_frames`] over the bytes that follow the ID3 tag.
@@ -253,6 +300,34 @@ mod tests {
     fn a_change_after_the_map_has_settled_is_kept() {
         let bytes = stream(&[audio(JOINT), audio(JOINT), audio(JOINT), audio(JOINT), audio(STEREO), audio(STEREO)]);
         assert_eq!(lead_in(&bytes), 0);
+    }
+
+    /// An Info frame whose LAME tag follows the 120-byte Xing header, with
+    /// the music CRC the reference implementation checks.
+    fn info_with_lame(music_crc: u16) -> Vec<u8> {
+        let mut frame = info(JOINT);
+        let lame = 4 + 32 + 120;
+        frame[lame..lame + 9].copy_from_slice(b"Lavc63.1.");
+        frame[lame + 32..lame + 34].copy_from_slice(&music_crc.to_be_bytes());
+        frame
+    }
+
+    #[test]
+    fn mp3_timing_cases_are_told_by_their_xing_lame_and_crc_headers() {
+        let audio_tail = [audio(JOINT), audio(JOINT)];
+        let case_of = |first: Vec<u8>| {
+            let mut frames = vec![first];
+            frames.extend(audio_tail.iter().cloned());
+            timing_case(&mut std::io::Cursor::new(stream(&frames))).unwrap()
+        };
+        assert_eq!(case_of(audio(JOINT)), Some('A'));
+        assert_eq!(case_of(info(JOINT)), Some('B'));
+        assert_eq!(case_of(info_with_lame(0)), Some('C'));
+        assert_eq!(case_of(info_with_lame(0x5076)), Some('D'));
+        assert_eq!(
+            timing_case(&mut std::io::Cursor::new(b"RIFF....WAVEfmt ".to_vec())).unwrap(),
+            None
+        );
     }
 
     #[test]

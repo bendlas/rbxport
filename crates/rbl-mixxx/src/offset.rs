@@ -5,15 +5,19 @@
 //! by however much a format's encoder delay is arranged, and rekordbox's own
 //! mapping for MP3 depends on case the file's header falls into.
 //!
-//! `[UNKNOWN]` **This table is not measured yet.** The values here are the
-//! ones Mixxx itself applies when it reads rekordbox's ANLZ off a USB drive
-//! (`src/library/rekordbox/rekordboxfeature.cpp`, [OBS] static), applied in
-//! the opposite direction: Mixxx shifts *rekordbox's* times to land on *its*
-//! timeline, so importing shifts Mixxx's back. Two independent references
-//! exist for the same question — Mixxx's table, and `offset_handlers.py` in
-//! `MixxxToRekordbox` — and the measurement that would settle it is described
-//! in `docs/plans/mixxx-interop.md` (phase 0). Until that measurement exists,
-//! every non-zero value here is a proposal, and the import says so.
+//! The values are the ones Mixxx itself applies when it reads rekordbox's
+//! ANLZ off a USB drive (`src/library/rekordbox/rekordboxfeature.cpp`, [OBS]
+//! static), applied in the opposite direction: Mixxx shifts *rekordbox's*
+//! times to land on *its* timeline, so importing shifts Mixxx's back.
+//!
+//! **Measured: `FFmpeg`/case `D` = 26 ms.** The click fixture encoded with
+//! `libmp3lame` (`Lavc`, Xing + LAME tag with a music CRC) is decoded by
+//! Mixxx's `FFmpeg` with the encoder/decoder delay of 1,107 frames (25.1 ms)
+//! still in the stream: `N60dB` starts at 1,099 frames and the beat grid is
+//! the WAV grid shifted by the same delay. rbxport's rekordbox timeline adds
+//! the Info frame as one frame of silence (1,152 frames, 26.1 ms), which is
+//! the table's 26 ms — see `docs/reference/mixxx-interop.md`. The other
+//! cells are still Mixxx's table, not measured here.
 //!
 //! A format with no entry is imported at zero offset: it is better to be
 //! right to the millisecond on the formats that need nothing than to invent a
@@ -81,14 +85,13 @@ impl Offset {
 
     /// The offset for a track, by its format and, for an MP3, its case.
     ///
-    /// The case is not read here: classifying an MP3 needs the file's first
-    /// frames (`rbl_core::mpeg`), which is I/O this crate does not do. A
-    /// caller that wants per-case MP3 accuracy passes the case in through
-    /// [`Self::for_track_with_case`]; the plain form uses the case Mixxx
-    /// treats as needing nothing.
+    /// An MP3's case is read from its own header (`rbl_core::mpeg`). A file
+    /// that is not there, or whose header cannot be read, is left at zero
+    /// with [`Reason::Unknown`] rather than guessed at.
     #[must_use]
-    pub fn for_track(&self, track: &TrackRow) -> Self {
-        Self::for_track_with_case(track, None, Decoder::of_this_platform())
+    pub fn for_track(track: &TrackRow) -> Self {
+        let case = if extension_is(&track.location, "mp3") { mp3_case(&track.location) } else { None };
+        Self::for_track_with_case(track, case, Decoder::of_this_platform())
     }
 
     /// As [`Self::for_track`], with the MP3 timing case supplied.
@@ -101,7 +104,9 @@ impl Offset {
             .to_ascii_lowercase();
         match extension.as_str() {
             "mp3" => {
-                let case = mp3_case.unwrap_or('A');
+                let Some(case) = mp3_case else {
+                    return Self { millis: 0, reason: Reason::Unknown };
+                };
                 // The same table Mixxx applies reading a rekordbox stick
                 // (`offset` module docs), case by case and decoder by decoder.
                 let by_case = |a: i64, b: i64, c: i64, d: i64| match case {
@@ -127,18 +132,25 @@ impl Offset {
         }
     }
 
-    /// The offsets every track is imported at until the offset table is
-    /// measured: see the module docs.
-    #[must_use]
-    pub fn detection_order() -> Self {
-        Self::none()
-    }
-
     /// This offset as a plain number, for the cue conversion.
     #[must_use]
     pub fn millis_clone(self) -> i64 {
         self.millis
     }
+}
+
+fn extension_is(location: &str, wanted: &str) -> bool {
+    std::path::Path::new(location)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(wanted))
+}
+
+/// The timing case of an MP3 file, or `None` when the file cannot be read or
+/// is not an MPEG Layer III stream: the caller then leaves the track alone.
+fn mp3_case(location: &str) -> Option<char> {
+    let mut file = std::fs::File::open(location).ok()?;
+    rbl_core::mpeg::timing_case(&mut file).ok().flatten()
 }
 
 #[cfg(test)]
@@ -171,6 +183,49 @@ mod tests {
         // `.m4a` only under CoreAudio, which is the one build that trims it.
         assert_eq!(Offset::for_track_with_case(&track("/music/a.m4a"), None, Decoder::CoreAudio).millis, 48);
         assert_eq!(Offset::for_track_with_case(&track("/music/a.m4a"), None, Decoder::Ffmpeg).millis, 0);
+    }
+
+    #[test]
+    fn an_mp3_whose_case_cannot_be_read_is_not_guessed_at() {
+        let offset = Offset::for_track_with_case(&track("/music/missing.mp3"), None, Decoder::Ffmpeg);
+        assert_eq!(offset.millis, 0);
+        assert_eq!(offset.reason, Reason::Unknown);
+    }
+
+    /// An MP3 whose Info frame carries a LAME tag with a music CRC: case D.
+    fn case_d_mp3() -> Vec<u8> {
+        let header = [0xFF_u8, 0xFB, 0xE0, 0x3 << 6];
+        let mut info = vec![0u8; 1044];
+        info[..4].copy_from_slice(&header);
+        let side = 4 + 17;
+        info[side..side + 4].copy_from_slice(b"Info");
+        info[side + 4..side + 8].copy_from_slice(&0x0fu32.to_be_bytes());
+        let lame = side + 120;
+        info[lame..lame + 9].copy_from_slice(b"Lavc63.1.");
+        info[lame + 32..lame + 34].copy_from_slice(&0x5076u16.to_be_bytes());
+        let mut audio = vec![0u8; 1044];
+        audio[..4].copy_from_slice(&header);
+        audio[4..8].copy_from_slice(&[1, 2, 3, 4]);
+        let mut bytes = info;
+        for _ in 0..4 {
+            bytes.extend_from_slice(&audio);
+        }
+        bytes
+    }
+
+    #[test]
+    fn an_mp3_is_classified_from_its_own_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("click.mp3");
+        std::fs::write(&path, case_d_mp3()).unwrap();
+        let row = track(&path.to_string_lossy());
+        let offset = Offset::for_track(&row);
+        assert_eq!(offset.reason, Reason::Mp3Case('D'));
+        let expected = match Decoder::of_this_platform() {
+            Decoder::CoreAudio => 50,
+            Decoder::Mad | Decoder::Ffmpeg => 26,
+        };
+        assert_eq!(offset.millis, expected);
     }
 
     #[test]

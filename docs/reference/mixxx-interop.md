@@ -85,16 +85,23 @@ rekordbox sticks compensates per decoder and per MP3 case
 | FLAC, WAV, AIFF, Ogg | 0 | 0 | 0 |
 
 rbxport's `rbl_mixxx::offset` carries this table and classifies an MP3 into
-case A–D with `rbl_core::mpeg::rekordbox_lead_frames`, the same function the
-timeline work uses.
+case A–D from the file's own header (`rbl_core::mpeg::timing_case`: Xing/Info
+frame, LAME tag, music CRC — the rule `MixxxToRekordbox`'s `get_case_mp3`
+uses over `eyed3`). `Offset::for_track` reads the case from the track's file;
+a file that is not there, or whose header cannot be read, stays at zero with
+`Reason::Unknown` rather than being guessed at. The same conversion is applied
+in `rbl_mixxx::imported_track`, so a library import and sending a Mixxx list
+to a stick both shift the same way.
 
-**Status: not measured.** `Offset::detection_order()` currently returns zero
-for every format and case, and the report prints the reason for each track, so
-nothing is shifted silently. Until the fixture harness with transients at
-known positions is run — a transient placed at a known frame, a cue on it in
-Mixxx, and the difference read back — every offset is `[UNKNOWN]` and the
-import is delay-for-delay what rekordbox itself would see. The sign of the
-correction matters and is not assumed.
+**Status: `FFmpeg`/case D is measured — 26 ms; the other cells are Mixxx's
+table, not measured here.** The fixture click track encoded as a case-D MP3
+(`libmp3lame`/`Lavc`) shows it: see the second fixture reading below. Audacity
+and FFmpeg's gapless decode put the clicks back at frame 0 (they trim the
+encoder delay); Mixxx's `FFmpeg` decoder does not, so its timeline sits about
+25 ms into the file and its cues and grid are placed on that shifted timeline;
+rbxport's rekordbox timeline additionally plays the Info frame as silence
+(`rbl_core::mpeg::rekordbox_lead_frames`), and the difference between the two
+is one frame, 1,152 samples = 26.1 ms — the table's value.
 
 `[UNKNOWN]` Whether Mixxx's `FFmpeg` path trims AAC priming the way rbxport's
 declared timeline does.
@@ -125,7 +132,7 @@ measurement is a manual one, in a scratch profile:
    MP3 encoded four ways (the timing-shift cases A–D), which is where the table
    above stops being a citation.
 4. Record the numbers here, keyed by (platform, decoder, format, case), and put
-   them in `rbl_mixxx::offset` — `Offset::detection_order` is the one place that
+   them in `rbl_mixxx::offset` — `Offset::for_track` is the one place that
    returns them.
 
 #### First fixture reading (WAV, 2026-10) `[OBS]`
@@ -179,6 +186,49 @@ delay, since the delay shifts the whole decoded stream.
 The same fixture then makes a good round-trip check: import it into rbxport,
 export to a stick, open that stick in Mixxx, and see whether the cues land
 where the clicks are.
+
+#### Second fixture reading (MP3, case D, `FFmpeg`, 2026-10) `[OBS]`
+
+The same `click.wav` encoded to `click320.mp3` with `ffmpeg -i click.wav -c:a
+libmp3lame -b:a 320k` (`Lavc63.1.`, Xing/Info frame, LAME tag: delay 576,
+padding 1440, music CRC `0x5076` — case D), analysed by Mixxx 2.5.6 on Linux
+(`FFmpeg` decoder). The file has 309 frames: one Info frame and 308 audio
+frames, 354,816 decoded samples = 8.0457 s, which is Mixxx's
+`library.duration`; the original audio is 352,800 samples.
+
+| what | Mixxx's number | frames | ms | frames true | lead |
+|---|---|---|---|---|---|
+| `N60dB` span | `2198` + `length 662424` | 1099 .. 332311 | 24.92 .. 7535.4 | 0 .. 331191 | **+1,107 frames, +25.1 ms** |
+| hot cue on the first click | `cues.position = 2198` | 1099 | 24.92 | 0 | +24.9 ms (the analyser's threshold, not a hand) |
+| beat grid anchor | `frame_position = 609` | 609 | 13.81 | 22050 − 494, shifted | +1,105 frames vs the WAV grid |
+| `N60dB` length | `662424` | 331,212 | 7509.6 | 331,192 | +20 frames, the threshold window |
+| track length | `8.045714` | 354,816 | 8045.7 | 352,800 | 308 raw frames |
+
+The analyser, the grid and the hand-placed cue all agree: Mixxx's decoded
+timeline for this file starts **1,105 frames (25.1 ms)** into the audio — the
+MP3 encoder delay (576) plus decoder delay (529) — because `FFmpeg` inside
+Mixxx does not trim the LAME delay. Decoding the same file with FFmpeg's
+gapless handling, or opening it in Audacity, puts the first click at frame 0,
+and it lands on the WAV click exactly.
+
+So for this file:
+
+* Mixxx is internally consistent: its audio, grid and cues are all on the
+  delayed timeline, so the cue lands on the click in Mixxx.
+* rbxport's rekordbox timeline adds the Info frame as one frame of silence
+  (+1,152 frames: `rekordbox_lead_frames` returns 1,152), putting the click at
+  frame 2,259 (51.2 ms) on that timeline.
+* The difference between the two timelines is one frame, **26.1 ms**, which is
+  the `FFmpeg`/case-D cell of the table above (26 ms). Adding `+26 ms` to
+  Mixxx's cue (24.92 ms → 50.92 ms) puts it within 0.3 ms of the click on
+  rbxport's timeline.
+
+Before the case was read, `Offset::for_track` passed `None` and took case A
+(0 ms on `FFmpeg`): the cue entered rbxport at 24.92 ms while the deck played
+the click at 51.2 ms — the track appearing ~26 ms to the right of its cue —
+and a stick written from a Mixxx list carried the same 26 ms, which Mixxx's
+own reader then applied a second time on the way back in. Both now convert
+through the same `imported_track`.
 
 ## Beat grids
 
