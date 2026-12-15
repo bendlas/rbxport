@@ -1,0 +1,77 @@
+{
+  "nextId": 7,
+  "tasks": [
+    {
+      "id": "1",
+      "subject": "Re-verify Mixxx offset after decoder merge",
+      "description": "Confirm cue/grid timeline conversions against true-audio timeline introduced by the decoder merge; fix grid import to true timeline; update reference docs/tests.",
+      "status": "completed",
+      "activeForm": "Re-verifying Mixxx offsets after decoder merge",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1797361949255,
+      "updatedAt": 1797363722368
+    },
+    {
+      "id": "2",
+      "subject": "Implement Phase 4 stage 2 ratings writeback",
+      "description": "Add rating field to writeback merge, sidecar baseline, preview/apply/revert, preference, UI value formatting/tests, docs.",
+      "status": "completed",
+      "activeForm": "Implementing ratings writeback",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1797361949257,
+      "updatedAt": 1797363722369
+    },
+    {
+      "id": "3",
+      "subject": "Implement Phase 4 stage 3 cues writeback",
+      "description": "Reverse cue mapping (hot cues, main cue, loops, colours, labels), canonical ms comparison, replace Mixxx cue rows transactionally, patch/revert support, preference, UI/tests/docs.",
+      "status": "completed",
+      "activeForm": "Implementing cues writeback",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1797361949259,
+      "updatedAt": 1797363722369
+    },
+    {
+      "id": "4",
+      "subject": "Implement Phase 4 stage 4 grid writeback",
+      "description": "Encode Mixxx BeatGrid/BeatMap protobuf, read rbxport PQTZ grid, three-way merge in Mixxx timeline, apply/revert bpm/beats fields, preference, UI/tests/docs.",
+      "status": "completed",
+      "activeForm": "Implementing grid writeback",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1797361949260,
+      "updatedAt": 1797363722370
+    },
+    {
+      "id": "5",
+      "subject": "Implement Phase 4 stage 5 gain writeback",
+      "description": "Read rbxport Auto Gain (GainHigh/GainLow f32 ratio), merge Mixxx replaygain, off-by-default preference, preview/apply/revert, UI/tests/docs.",
+      "status": "completed",
+      "activeForm": "Implementing gain writeback",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1797361949260,
+      "updatedAt": 1797363722370
+    },
+    {
+      "id": "6",
+      "subject": "Mixxx deck grid done; read-back routing remains",
+      "description": "Deck draws Mixxx grid on true-audio timeline via mixxx_track_beats; read-back destination routing to Mixxx is still open (needs destination choice UI and Mixxx-side history/cue writer).",
+      "status": "in_progress",
+      "activeForm": "Completing read-back routing and deck grid",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1797361949261,
+      "updatedAt": 1797363722371
+    }
+  ]
+}
