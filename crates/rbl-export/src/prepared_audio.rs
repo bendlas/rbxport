@@ -2204,6 +2204,7 @@ mod tests {
             tracks: Vec::new(),
             playlists: Vec::new(),
             loose: Vec::new(),
+            mixxx: None,
         };
         let plan =
             crate::plan::preview(&root, &[track], &[playlist(vec![0])], &[], &converted).unwrap();
@@ -2255,6 +2256,7 @@ mod tests {
             tracks: Vec::new(),
             playlists: Vec::new(),
             loose: Vec::new(),
+            mixxx: None,
         };
         for previous in [None, Some(&empty)] {
             let cache_root = temporary.path().join("unneeded-cache");

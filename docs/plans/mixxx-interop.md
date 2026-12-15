@@ -544,7 +544,7 @@ read keeps its heading and the reason, so it can be repaired or removed
 instead of becoming invisible. The `Mixxx` / `Mixxx Crates` folders still
 exist in the File menu's whole-library import and not in a copy.
 
-### 6b step 4: the origin record (designed, not built)
+### 6b step 4: the origin record (built)
 
 A stick written from a Mixxx list must say so, for three reasons, in the order
 they bite:
@@ -607,8 +607,25 @@ The rules the record implies:
   `mixxx_list` for the playlist offers "into Mixxx" beside "into the library",
   and refuses with a reason when that `library` path is gone.
 
-Nothing of this is built. It lands with the fixture move (below), because a
-record about a Mixxx library can only be tested against one.
+Built as designed, except for re-export and read-back, which wait for a reason
+to exist: `Manifest.mixxx` and `ManifestPlaylist.mixxx_list` are written by the
+send and read by the cleanup pass, and a playlist a library sync carries keeps
+its origin. The tests hold both ends: the file survives a cleanup sync while
+the record says where it came from, and is removed once that is taken away.
+
+The preparation half of a send used to be silent — the selection is decoded and
+given a waveform per track before the writer is called at all, so a long list
+sat on its first event for minutes. `ProgressEmitter` (in `commands.rs`) is
+shared by both halves now, so those per-track "preparing" events reach the
+status bar's progress bar, sequenced after nothing and before the copying.
+
+A second send of the same list reuses what the first one put there: the
+manifest key for a track with no library id is its source path, and the export
+matches on it, so the stick keeps one copy (tested). A row whose file is not on
+this machine is named in the report and left out, and the rest of the list
+still goes — which is what a library copied from another machine needs.
+
+**Still open**: the read-back destination itself (Phase 4).
 
 ### 6b groundwork: what the writer already does, and what it does not
 

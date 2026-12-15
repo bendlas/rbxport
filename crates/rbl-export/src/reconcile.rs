@@ -927,6 +927,13 @@ fn retain_device_only(
                 })
                 .collect::<Result<_>>()?,
             entries_changed_ms: None,
+            // A playlist written from a Mixxx list is still that list when a
+            // library sync carries it, so what the stick says about it stays.
+            mixxx_list: previous
+                .into_iter()
+                .flat_map(|m| &m.playlists)
+                .find(|n| n.export_id == p.id)
+                .and_then(|n| n.mixxx_list.clone()),
         });
     }
     Ok(())
@@ -1228,6 +1235,9 @@ pub fn all(
                     })
                     .collect::<Result<_>>()?,
                 entries_changed_ms: None,
+                mixxx_list: manifest
+                    .and_then(|m| m.playlists.iter().find(|n| n.export_id == p.id))
+                    .and_then(|n| n.mixxx_list.clone()),
             })
         })
         .collect::<Result<_>>()?;
