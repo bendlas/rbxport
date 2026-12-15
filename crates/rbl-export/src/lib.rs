@@ -320,6 +320,10 @@ pub struct SourcePlaylist {
     /// stick rekordbox synced, it tells whether the library's playlist
     /// changed since (#471). `None` when not known.
     pub entries_changed_ms: Option<u64>,
+    /// The Mixxx list this playlist was written from, when it was one: the
+    /// stick records it so a read-back knows where the list came from and a
+    /// cleanup pass knows to leave it.
+    pub mixxx_list: Option<manifest::MixxxListRef>,
 }
 
 /// Where an export has got to, reported after each track.
@@ -719,6 +723,14 @@ pub(crate) fn carried_entry(destination: &Path, entry: &ManifestTrack) -> bool {
     if entry.library_id != 0 || entry.audio.is_empty() { return false; }
     let on_stick = under(destination, &entry.audio);
     Path::new(&entry.source) == on_stick || same_file(Path::new(&entry.source), &on_stick)
+}
+
+/// Whether the record says a track it holds came from a Mixxx list rather
+/// than from this library. Such a track has no library id of its own, so a
+/// cleanup pass has nothing to check it against — and it is not this
+/// library's to take away.
+fn from_mixxx(previous: Option<&Manifest>, entry: &ManifestTrack) -> bool {
+    entry.library_id == 0 && previous.is_some_and(|m| m.mixxx.is_some())
 }
 
 /// The audio paths, by [`path_key`], of every library file a previous export
@@ -1375,6 +1387,9 @@ pub struct ExportOptions<'a> {
     pub invalid_playlist_timestamps: Option<&'a BTreeSet<u64>>,
     pub db_id_override: Option<u64>,
     pub my_tag_master_db_id_override: Option<u32>,
+    /// The Mixxx library this selection was read from, for a stick written
+    /// from one: recorded on the stick rather than in this library.
+    pub mixxx: Option<&'a manifest::MixxxRecord>,
 }
 
 /// Aggregate diagnostic boundaries only: never log paths, titles or errors here.
@@ -2551,6 +2566,10 @@ fn export_cancellable_inner(
     for entry in stale.values() {
         // A track the export only carried is the stick's, files and all.
         if carried_entry(destination, entry) { continue; }
+        // A file that came from a Mixxx list is that list's, not this
+        // library's: it has no library id, and a sync of the library, even
+        // one that cleans up, has no business taking it off the stick.
+        if from_mixxx(previous.as_ref(), entry) { continue; }
         // A file that was the library's own is never ours to delete.
         if !owns_library_file(destination, entry) { obsolete.push((entry.audio.clone(), false)); }
         obsolete.push((entry.anlz_dir.clone(), true));
@@ -2752,9 +2771,11 @@ fn export_cancellable_inner(
             .map(|(i, p)| manifest::ManifestPlaylist {
                 library_id: p.id, history_id: p.history_id, name: p.name.clone(), export_id: playlist_ids[i], folder: p.folder, device_only: p.device_only,
                 library_entries: if p.device_only { None } else { library_entries.get(&p.id).cloned() },
+                mixxx_list: p.mixxx_list.clone(),
             })
             .collect(),
         loose,
+        mixxx: options.mixxx.cloned(),
     };
     let structure = incremental::manifest_structure(&manifest)?;
     if let Some(g) = &mut manifest.generation { g.structure = structure; }

@@ -1951,6 +1951,10 @@ pub(crate) fn mixxx_selection(
 ) -> AppResult<ExportSelection> {
     check_reserved_stick(volume, stick)?;
     let mixxx = rbl_mixxx::Library::open(mixxx_path).map_err(|error| crate::mixxx_import::mixxx_error(&error))?;
+    let record = rbl_export::manifest::MixxxRecord {
+        library: mixxx_path.to_string_lossy().into_owned(),
+        schema: mixxx.settings().schema_version,
+    };
     let chosen = crate::mixxx_import::chosen(&[list.to_owned()]);
     let collection = rbl_mixxx::collection_at_root(&mixxx, chosen.playlists.as_deref(), chosen.crates.as_deref())
         .map_err(|error| crate::mixxx_import::mixxx_error(&error))?;
@@ -1990,6 +1994,7 @@ pub(crate) fn mixxx_selection(
             name: node.name.clone(),
             track_indices: indices,
             entries_changed_ms: None,
+            mixxx_list: mixxx_list_ref(list),
         });
     }
 
@@ -2025,7 +2030,22 @@ pub(crate) fn mixxx_selection(
         keep_unlisted: true,
         histories: Vec::new(),
         color_names: library.color_names().iter().map(|&name| name.to_owned()).collect(),
+        mixxx: Some(record),
     })
+}
+
+/// The Mixxx list a tree id names, as the stick records it: `mixxx:p:7` is
+/// playlist 7, `mixxx:c:7` crate 7. A folder over one kind is not a list of
+/// Mixxx's, and has no origin to keep.
+fn mixxx_list_ref(list: &str) -> Option<rbl_export::manifest::MixxxListRef> {
+    let rest = list.strip_prefix("mixxx:")?;
+    let (kind, id) = rest.split_once(':')?;
+    let kind = match kind {
+        "p" => "playlist",
+        "c" => "crate",
+        _ => return None,
+    };
+    Some(rbl_export::manifest::MixxxListRef { kind: kind.to_owned(), id: id.parse().ok()? })
 }
 
 /// What a stick was last synced with, and what it holds.
@@ -2144,6 +2164,9 @@ pub(crate) struct ExportSelection {
     /// The library's eight colour names, 1 to 8: what a stick with no
     /// `exportLibrary.db` is given. A stick that has one keeps its own.
     pub color_names: Vec<String>,
+    /// The Mixxx library this was read from, when it was: recorded on the
+    /// stick, whose playlists are Mixxx's lists.
+    pub mixxx: Option<rbl_export::manifest::MixxxRecord>,
 }
 
 /// The wire id Export Playlist sends for a History session. A history is not
@@ -2388,7 +2411,7 @@ impl ExportSelection {
                 track_indices.push(at);
             }
             let entries_changed_ms = if session { None } else { entries_changed.latest.get(&id).copied() };
-            source_playlists.push(rbl_export::SourcePlaylist { device_id: 0, device_only: false, parent_id: 0, folder: false, id, history_id, name, track_indices, entries_changed_ms });
+            source_playlists.push(rbl_export::SourcePlaylist { device_id: 0, device_only: false, parent_id: 0, folder: false, id, history_id, name, track_indices, entries_changed_ms, mixxx_list: None });
         }
         for row in loose_rows {
             if let std::collections::hash_map::Entry::Vacant(entry) = position.entry(row) {
@@ -2417,7 +2440,7 @@ impl ExportSelection {
         let mut folders = Vec::new();
         for id in ancestors {
             let Some(index) = tree_view.index_of(id) else { return Err(AppError::internal("Missing playlist ancestor")); };
-            folders.push(rbl_export::SourcePlaylist { device_id: 0, device_only: false, id, history_id: 0, name: tree_view.name(index).to_owned(), parent_id: sync.tree.iter().find(|n| n.id == id).map_or(0, |n| n.parent), folder: true, track_indices: Vec::new(), entries_changed_ms: None });
+            folders.push(rbl_export::SourcePlaylist { device_id: 0, device_only: false, id, history_id: 0, name: tree_view.name(index).to_owned(), parent_id: sync.tree.iter().find(|n| n.id == id).map_or(0, |n| n.parent), folder: true, track_indices: Vec::new(), entries_changed_ms: None, mixxx_list: None });
         }
         folders.append(&mut source_playlists);
         source_playlists = folders;
@@ -2427,7 +2450,7 @@ impl ExportSelection {
         let rank = tree_rank(&tree_view);
         source_playlists.sort_by_key(|p| rank.get(&p.id).copied().unwrap_or(usize::MAX));
         let color_names = library.color_names().iter().map(|&name| name.to_owned()).collect();
-        Ok(Self { tracks, playlists: source_playlists, invalid_playlist_timestamps: entries_changed.invalid_storage, my_tags, sync, keep_unlisted: false, histories: history_ids.to_vec(), color_names })
+        Ok(Self { tracks, playlists: source_playlists, invalid_playlist_timestamps: entries_changed.invalid_storage, my_tags, sync, keep_unlisted: false, histories: history_ids.to_vec(), color_names, mixxx: None })
     }
 
     /// This selection with the loose tracks a stick's record names added,
@@ -3193,6 +3216,7 @@ fn write_export(
             expected_volume,
             verify_all,
             xdj_r1_support,
+            mixxx: selection.mixxx.as_ref(),
         },
         progress,
         cancelled,
@@ -6052,7 +6076,7 @@ mod tests {
                 SourcePlaylist { id: 8, name: "Play".into(), parent_id: 7, track_indices: vec![0, 0, 2, usize::MAX], ..Default::default() },
                 SourcePlaylist { id: 9, name: "Play".into(), track_indices: vec![0, 1], ..Default::default() },
             ],
-            my_tags: Vec::new(), sync: rbl_export::SyncSource::default(), keep_unlisted: false, histories: Vec::new(), invalid_playlist_timestamps: std::collections::BTreeSet::new(), color_names: Vec::new(),
+            my_tags: Vec::new(), sync: rbl_export::SyncSource::default(), keep_unlisted: false, histories: Vec::new(), invalid_playlist_timestamps: std::collections::BTreeSet::new(), color_names: Vec::new(), mixxx: None,
         };
         let files = super::missing_export_files(&selection, |path| {
             checked.set(checked.get() + 1);
@@ -6076,7 +6100,7 @@ mod tests {
                 SourcePlaylist { id: 8, parent_id: 7, name: "Play".into(), track_indices: vec![0], ..Default::default() },
                 SourcePlaylist { id: 9, parent_id: 99, name: "Other".into(), track_indices: vec![0], ..Default::default() },
             ],
-            my_tags: Vec::new(), sync: rbl_export::SyncSource::default(), keep_unlisted: false, histories: Vec::new(), invalid_playlist_timestamps: std::collections::BTreeSet::new(), color_names: Vec::new(),
+            my_tags: Vec::new(), sync: rbl_export::SyncSource::default(), keep_unlisted: false, histories: Vec::new(), invalid_playlist_timestamps: std::collections::BTreeSet::new(), color_names: Vec::new(), mixxx: None,
         };
         let files = super::missing_export_files(&selection, |_| false);
         assert_eq!(files[0].title, "Untitled track");
@@ -6817,6 +6841,58 @@ mod tests {
         assert_eq!(selection.tracks[1].bpm_x100, 12_800);
         assert_eq!(selection.tracks[1].cues.as_ref().map(Vec::len), Some(1));
         assert!(selection.tracks[1].analysis.iter().any(|(extension, _)| extension == "DAT"));
+    }
+
+    /// A sync of the library that cleans up leaves a Mixxx list's files
+    /// alone: they are that list's, not the library's.
+    #[test]
+    fn a_cleanup_sync_leaves_a_mixxx_lists_files_on_the_stick() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, location, stick_dir) = export_rig(dir.path(), |_| {});
+        let stick = stick_dir.path();
+        let mixxx = rbl_mixxx_fixture::Fixture::new();
+        let track = mixxx.add_track("Sent", "A");
+        let list = mixxx.add_playlist("Warm Up", 0, 0, &[track]);
+
+        let library = state.library().unwrap();
+        let sent = super::mixxx_selection(&state, &library, stick, &captured(stick), &mixxx.db, &format!("mixxx:p:{list}")).unwrap();
+        super::write_export(stick, &sent, None, None, None, false, false, &mut |_| {}, &|| false).unwrap();
+        let record = rbl_export::Manifest::load(stick).expect("the stick's record");
+        assert_eq!(record.mixxx.as_ref().map(|m| m.schema), Some(39));
+        assert_eq!(record.playlists[0].mixxx_list.as_ref().map(|l| (l.kind.as_str(), l.id)), Some(("playlist", list)));
+        let audio = record.tracks[0].audio.clone();
+        assert!(stick.join(audio.trim_start_matches('/')).is_file(), "the file is on the stick");
+
+        // The library syncs with cleanup on and names nothing of the kind.
+        let empty = super::ExportSelection::from_sources(&state, &library, &location.share_root, &[], &[], &[], false).unwrap();
+        super::write_export(stick, &empty, None, None, None, false, false, &mut |_| {}, &|| false).unwrap();
+        assert!(stick.join(audio.trim_start_matches('/')).is_file(), "a Mixxx list's file is not the library's to delete");
+        let after = rbl_export::Manifest::load(stick).expect("the new record");
+        assert!(after.mixxx.is_none(), "the record is the library's now");
+        assert_eq!(after.tracks.len(), 0);
+    }
+
+    /// The same stick with the record's origin taken away is cleaned up as
+    /// any stick is: the guard is the record, not the file's kind.
+    #[test]
+    fn the_same_stick_without_the_record_is_cleaned_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, location, stick_dir) = export_rig(dir.path(), |_| {});
+        let stick = stick_dir.path();
+        let mixxx = rbl_mixxx_fixture::Fixture::new();
+        let track = mixxx.add_track("Sent", "A");
+        let list = mixxx.add_playlist("Warm Up", 0, 0, &[track]);
+        let library = state.library().unwrap();
+        let sent = super::mixxx_selection(&state, &library, stick, &captured(stick), &mixxx.db, &format!("mixxx:p:{list}")).unwrap();
+        super::write_export(stick, &sent, None, None, None, false, false, &mut |_| {}, &|| false).unwrap();
+        let mut record = rbl_export::Manifest::load(stick).expect("the stick's record");
+        let audio = record.tracks[0].audio.clone();
+        record.mixxx = None;
+        record.save(stick).unwrap();
+
+        let empty = super::ExportSelection::from_sources(&state, &library, &location.share_root, &[], &[], &[], false).unwrap();
+        super::write_export(stick, &empty, None, None, None, false, false, &mut |_| {}, &|| false).unwrap();
+        assert!(!stick.join(audio.trim_start_matches('/')).exists(), "without the record it is an ordinary stale file");
     }
 
     /// The same track asked for twice is put on the stick once.

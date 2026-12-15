@@ -529,7 +529,7 @@ mod tests {
         assert!(read_for_owner(root.path(), 0).is_none());
         let mut manifest = crate::Manifest {
             generation: None, db_id: 0, baseline: None, version: 1, written: String::new(),
-            playlists: vec![], loose: vec![], tracks: vec![],
+            playlists: vec![], loose: vec![], tracks: vec![], mixxx: None,
         };
         manifest.verify_legacy_owner(root.path(), 0);
         assert_eq!(manifest.db_id, 0);

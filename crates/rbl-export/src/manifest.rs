@@ -44,6 +44,37 @@ pub struct Manifest {
     /// the user enables music cleanup. Absent in older records.
     #[serde(default)]
     pub loose: Vec<u64>,
+    /// Set when the stick holds lists written from a Mixxx library. Its
+    /// tracks are files this library does not hold, so this is what says who
+    /// they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mixxx: Option<MixxxRecord>,
+}
+
+/// The Mixxx library a stick was written from, when it was.
+///
+/// A stick holds no Mixxx ids of its own: its playlists are numbers it made
+/// up. This is what says the lists on it are Mixxx's, so a read-back can put
+/// them back and a cleanup pass leaves them alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MixxxRecord {
+    /// The `mixxxdb.sqlite` that was read, as an absolute path. A path rather
+    /// than a fingerprint: Mixxx's schema carries no identity we can depend
+    /// on, and a library that has moved has to be asked about anyway.
+    pub library: String,
+    /// `mixxx.schema.version` at the time, so a library upgraded since is
+    /// noticed rather than trusted.
+    #[serde(default)]
+    pub schema: i64,
+}
+
+/// The Mixxx list one playlist came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MixxxListRef {
+    /// `"playlist"` or `"crate"`.
+    pub kind: String,
+    /// Mixxx's own row id, of `Playlists` or `crates`.
+    pub id: i64,
 }
 
 /// One playlist as it was asked for.
@@ -69,6 +100,10 @@ pub struct ManifestPlaylist {
     /// playlist that is not the library's, and in older records.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_entries: Option<Vec<String>>,
+    /// The Mixxx list this playlist was written from, when it was one. Absent
+    /// for a playlist of the library's and in records older than it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mixxx_list: Option<MixxxListRef>,
 }
 
 /// One track as it was left on the stick.
@@ -261,6 +296,28 @@ mod tests {
         assert_ne!(track_key(0, "/a/one.mp3"), track_key(0, "/b/one.mp3"));
     }
 
+    /// A stick written from a Mixxx list says so, per library and per
+    /// playlist; a record written before it existed reads as neither.
+    #[test]
+    fn the_record_names_the_mixxx_library_and_which_lists_are_its() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut manifest: Manifest = serde_json::from_str(r#"{"version":2,"written":""}"#).unwrap();
+        assert!(manifest.mixxx.is_none(), "an old record has no origin");
+        manifest.mixxx = Some(MixxxRecord { library: "/home/dj/.mixxx/mixxxdb.sqlite".to_owned(), schema: 39 });
+        manifest.playlists.push(ManifestPlaylist {
+            device_only: false, export_id: 3, folder: false, library_id: 0, history_id: 0,
+            name: "Warm Up".to_owned(), library_entries: None,
+            mixxx_list: Some(MixxxListRef { kind: "playlist".to_owned(), id: 7 }),
+        });
+        manifest.save(dir.path()).unwrap();
+        let read = Manifest::load(dir.path()).expect("saved manifest");
+        assert_eq!(read.mixxx.as_ref().map(|m| (m.library.as_str(), m.schema)), Some(("/home/dj/.mixxx/mixxxdb.sqlite", 39)));
+        assert_eq!(read.playlists[0].mixxx_list.as_ref().map(|l| (l.kind.as_str(), l.id)), Some(("playlist", 7)));
+        // A record of the library's alone writes neither field.
+        let plain = serde_json::to_string(&Manifest { mixxx: None, ..read }).unwrap();
+        assert!(!plain.contains("\"mixxx\":"), "a library stick is not labelled Mixxx's");
+    }
+
     #[test]
     fn an_absent_or_damaged_record_reads_as_no_record() {
         let dir = tempfile::tempdir().unwrap();
@@ -302,8 +359,9 @@ mod tests {
                 preserved: Some(false),
                 copy_stamp: Some((1234, 1_789_000_000_000_000_000)),
             }],
-            playlists: vec![ManifestPlaylist { device_only: false, export_id: 1, folder: false, library_id: 9, history_id: 0, name: "Set".to_owned(), library_entries: Some(vec!["#42".to_owned()]) }],
+            playlists: vec![ManifestPlaylist { device_only: false, export_id: 1, folder: false, library_id: 9, history_id: 0, name: "Set".to_owned(), library_entries: Some(vec!["#42".to_owned()]), mixxx_list: None }],
             loose: vec![42],
+            mixxx: None,
         };
         manifest.save(dir.path()).unwrap();
         let read = Manifest::load(dir.path()).expect("saved manifest");
